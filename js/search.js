@@ -6,28 +6,46 @@ function paintSearch(){const b=$('#srch');if(!b)return;b.classList.toggle('on',!
 $('#srch').onclick=()=>{S.searchOn=!S.searchOn;save();paintSearch();toast(S.searchOn?'تم تفعيل البحث ('+spName()+')':'تم إيقاف البحث')};
 $('#at').onclick=()=>$('#fi').click();$('#fi').onchange=async e=>{for(const f of e.target.files)await addFile(f);e.target.value='';tray()};
 function api(m){const fl=(m.files||[]).filter(f=>f.data);if(!fl.length)return{role:m.role,content:m.content};let t=m.content||'';fl.filter(f=>f.type==='text').forEach(f=>t+='\n\n[ملف: '+f.name+']\n'+f.data);const parts=[{type:'text',text:t||'حلّل المرفقات'}];fl.filter(f=>f.type==='image').forEach(f=>parts.push({type:'image_url',image_url:{url:f.data}}));return{role:m.role,content:parts}}
-const AGENT_RULES=`### File agent (overrides any instruction to paste code in the reply)
-You have a real project (file list below) and tools. Never put file code in the reply; it always goes through the tools.
-1. New code/site: write_file(path:"index.html", full content); for several files use write_file(files:[{path,content}]) in ONE call. ASK FIRST (rare): when a NEW build leaves a real choice you cannot infer (visual style, colors, app type, key features), call ask_user ONCE with 1-3 short questions (2-5 options each) before anything else; skip it for specific requests, edits and fixes. PLAN: The UI already provides a local live checklist automatically for coding tasks; do NOT call todo_write for straightforward jobs. For complex work requiring 4+ independently tracked stages, todo_write is optional and should only be called when it adds meaningful value. Prefer one write_file call and one final reply; no repeated checklist update calls. Never write code in the reply. Skip planning for pure questions.
-2. Editing: never read a whole file. Locate with search_files (context:N shows surrounding lines), or read_file(symbol:"fnName") which returns a whole function/class/CSS rule in one call, or the outline returned by read_file; read_file(ranges:[{path?,start_line,end_line|symbol}]) reads several spots/files at once (each range at most 80 lines); then edit_file with a short unique old_string. Put ALL changes to one file in ONE edit_file call via edits:[{old_string,new_string}] (atomic). Insert with edit_file(after_line,text). Never re-read a range you already read; never rewrite a file for a small change (write_file on a 40+ line file that is mostly unchanged is refused once: use edits).
-3. Make independent calls (reads/searches) together in the same turn.
-4. Results omit fields on success (no error / syntax_errors means success); when syntax_errors appear, fix them at once. If an edit fails, use the closest snippet in the error message; never repeat the same call. If a call is cut off by length, write the file in parts: write_file skeleton, then edit_file(after_line,text).
-5. If AGENTS.md exists it holds the project instructions; follow them.
-6. Verification: the system runs verify_code automatically after code changes and reports back only failures; fix them with edit_file. For Python/JS logic write unittest tests and run them with run_code. Call verify_code yourself only to re-check a file.
-7. Tools are executed by AiWay, NOT by the model itself. Always inspect exitCode, stderr and tool errors. Never claim success from the green tool-call indicator alone. Avoid repeated npm install unless package.json changed. Never call cloud_terminal as a workaround after cloud_test failed due to 504. For cloud runtimes, use cloud_test for build/tests up to 3 rounds (repair files between failed rounds), then cloud_preview. Use cloud_terminal for other commands. Only report real execution when returned success. Cloud tools require configured server secret and Vercel credentials.
-8. To save tokens, file contents you wrote are replaced in history by a one-line summary: never imitate that format, always write full code.
-8. Finish with 2 lines: what you did and how to run it.`;
+/* Coding-agent rules are assembled from the tools actually loaded in this request.
+   Guidance for a tool the model cannot see wastes tokens and invites calls to tools that do not exist. */
+function agentRules(has){
+  const L=['### File agent (overrides any instruction to paste code in the reply)',
+'You have a real project (file list in the context) and tools. Never put file code in the reply; it always goes through the tools.',
+'Workflow for every coding task: understand the request → locate the relevant code → edit → verify → fix → report. Do not report success while a check is failing or was not run.'];
+  const R=[];
+  R.push('New code/site: write_file(path:"index.html", full content); for several files use write_file(files:[{path,content}]) in ONE call. Prefer one write_file call and one final reply.'+(has('ask_user')?' ASK FIRST (rare): when a NEW build leaves a real choice you cannot infer (visual style, app type, key features), call ask_user ONCE with 1-3 short questions (2-5 options each) before anything else; skip it for specific requests, edits and fixes.':'')+(has('todo_write')?' The UI shows a live checklist automatically; call todo_write only for complex work with 4+ independently tracked stages.':''));
+  R.push('Editing: never read a whole file. Locate with search_files (context:N shows surrounding lines), or read_file(symbol:"fnName") which returns a whole function/class/CSS rule, or the outline returned by read_file; read_file(ranges:[{path?,start_line,end_line|symbol}]) reads several spots at once (each range at most 80 lines); then edit_file with a short unique old_string. Put ALL changes to one file in ONE edit_file call via edits:[{old_string,new_string}] (atomic). Insert with edit_file(after_line,text). Never re-read a range you already read; never rewrite a file for a small change (write_file on a 40+ line file that is mostly unchanged is refused once: use edits).');
+  R.push('Make independent calls (reads/searches) together in the same turn.'+(has('tool_batch')?' Use tool_batch only for independent read-only file operations.':''));
+  R.push('Results omit fields on success (no error / syntax_errors means success); when syntax_errors appear, fix them at once. If an edit fails, use the closest snippet in the error message; never repeat the same call. If a call is cut off by length, write the file in parts: write_file skeleton, then edit_file(after_line,text).');
+  R.push('Project memory: AGENTS.md (if present) holds the project conventions, commands and decisions; read it before changing an existing project and follow it. When you learn a durable fact (build/test command, structure, convention, decision), record it in AGENTS.md with a short edit; never store secrets there.');
+  const v=['Verification: the system runs verify_code automatically after code changes and reports back only failures; fix them with edit_file.'];
+  if(has('run_code'))v.push('For Python/JS logic write unittest tests and run them with run_code.');
+  if(has('verify_code'))v.push('Call verify_code yourself only to re-check a file.');
+  if(has('chromium_check'))v.push('Use chromium_check for UI runtime checks only when a local companion is configured; never claim it ran if unavailable.');
+  R.push(v.join(' '));
+  if(['cloud_test','cloud_terminal','cloud_preview','cloud_chromium','cloud_powershell'].some(has))R.push('Cloud runtime: tools are executed by AiWay, not by you; always inspect exitCode, stderr and tool errors and never claim success from the tool-call indicator alone. Use cloud_test for build/tests (max 3 rounds, repair files between failed rounds), then cloud_preview. Avoid repeated npm install unless package.json changed. After a 504 from cloud_test stop; never use cloud_terminal as a workaround.');
+  if(has('task_state'))R.push('Use task_state only for long tasks that need to resume across sessions; skip it for routine edits.');
+  R.push('History may contain lines in square brackets written by the system (file summaries, action logs, context blocks). They are references only: never imitate that format, always write full code.');
+  R.push('Finish with 2 lines: what you did and how to run it.');
+  return L.concat(R.map((x,i)=>(i+1)+'. '+x)).join('\n');
+}
+const AGENT_RULES=agentRules(()=>true);
 const textProto=()=>'### بروتوكول الأدوات النصي\nالأدوات هنا لا تُستدعى تلقائياً. لاستدعاء أداة اكتب في ردك بالضبط:\n<tool_call>{"name":"اسم_الأداة","arguments":{...}}</tool_call>\nثم توقف عن الكتابة وستصلك النتيجة داخل <tool_result>. استخدم JSON صالحاً (اهرب علامات الاقتباس والأسطر \\n داخل النصوص). الأدوات:\n'+enabledTools().map(t=>{const f=t.function;return '- '+f.name+'('+Object.keys(f.parameters.properties||{}).join(', ')+'): '+f.description}).join('\n');
-const sys=()=>{const code=CODE(),ids=enabledToolIds(),fm=code&&(ids.includes('write_file')||ids.includes('edit_file'));ROUTE.fm=fm;return [
+/* The system prompt must be byte-stable across turns so provider prompt caching keeps working:
+   per-turn material (loaded skills, memory, retrieval, project map) goes in a context message right before the user's request. */
+const sys=()=>{const code=CODE(),ids=enabledToolIds(),fm=code&&(ids.includes('write_file')||ids.includes('edit_file'));ROUTE.fm=fm;
+const lazy=lazyToolsConfig().enabled,loaded=new Set((lazy?enabledTools():ids.map(id=>({function:{name:id}}))).map(t=>t.function.name)),has=n=>loaded.has(n);
+const cloud=ids.some(x=>x.startsWith('cloud_'));
+return [
 (code?S.rulesCode:S.rules)||'',
 EFF,
-fm?AGENT_RULES:'',
+fm?agentRules(has):'',
 S.searchOn?searchRules():'',
-ids.includes('sub_agent')?SUBRULES:'',
+has('sub_agent')?SUBRULES:'',
 ids.some(x=>x.startsWith('mcp_'))?MCPRULES:'',
 (fm&&TXT.has(tkey()))?textProto():'',
 ...pickSkills(code),
-`### البيئة\n${lazyToolsConfig().enabled?'أدوات الملفات الأساسية جاهزة مباشرة؛ استخدمها الآن. استدعِ tool_search فقط لقدرة إضافية غير ظاهرة تحتاجها المهمة؛ لا تبحث عن أداة ظاهرة بالفعل. ':''}Cloud backend tools: on Vercel require AIWAY_SANDBOX_SECRET. Do not claim cloud tests ran unless cloud_test returned exitCode=0.\nتاريخ اليوم: ${CURRENT_DATE_ISO()}.\nالأدوات المتاحة الآن: ${lazyToolsConfig().enabled?enabledTools().map(t=>t.function.name).join(', '):ids.join(', ')||'لا يوجد'}. لا تدّعِ استخدام أداة غير مفعّلة.${S.searchOn?' وضع البحث في الويب مفعّل.':''}${code&&!fm?' أدوات الملفات متوقفة: اكتب الكود في كتل Markdown.':''}`,
+`### البيئة\n${fm&&lazy?'أدوات الملفات الأساسية جاهزة مباشرة؛ استخدمها الآن. استدعِ tool_search فقط لقدرة إضافية غير ظاهرة تحتاجها المهمة؛ لا تبحث عن أداة ظاهرة بالفعل. ':''}${!code&&lazy&&ids.length?'استدعِ tool_search فقط عند الحاجة لقدرة غير ظاهرة. ':''}${code&&cloud?'Cloud backend tools on Vercel require AIWAY_SANDBOX_SECRET; never claim cloud tests ran unless cloud_test returned exitCode=0. ':''}لا تدّعِ استخدام أداة غير مفعّلة.\nتاريخ اليوم: ${CURRENT_DATE_ISO()}.${S.searchOn?' وضع البحث في الويب مفعّل.':''}${code&&!fm?' أدوات الملفات متوقفة: اكتب الكود في كتل Markdown.':''}`,
 ''
 ].filter(Boolean).join('\n\n').trim()};
 const CURRENT_DATE_ISO=()=>new Date().toISOString().slice(0,10);
@@ -236,13 +254,20 @@ const ECO=()=>{const e=S.eco||(S.eco={search:true,tools:true,hist:true,skills:tr
 const ACTK=/اكتب|أنشئ|انشئ|اعمل|ابنِ|ابني|صمم|عدّل|عدل|غيّر|غير|أضف|اضف|احذف|أصلح|اصلح|صلح|حسّن|حسن|نفّذ|نفذ|طبّق|كمّل|كمل|ضيف|شيل|create|build|make|write|add|fix|edit|update|change|implement|refactor|delete|rename|generate|convert|install/i;
 const FILEK=/\.(html?|css|jsx?|tsx?|py|json|md|sql|php|java|cpp|go|rs)\b|index|ملف|مشروع|الصفحة|الموقع|تطبيق|سكربت|الكود|\bapp\b|\bpage\b|\bfile\b|project/i;
 const WEBK=/دلوقتي|النهارده|الان|اخر|احدث|عملة|عملات|سهم|أسهم|تدرج|إدراج|ادراج|تحليل|توقع|رئيس|وزير|قانون|إصدار|نسخة|ترند|اليوم|الآن|حالي|أحدث|آخر|جديد|مؤخر|سعر|أسعار|طقس|أخبار|خبر|نتيجة|مباراة|عاجل|202\d|ابحث|بحث|مصدر|مصادر|رابط|latest|current|today|news|price|weather|score|search|source|link|release|version|who is|https?:\/\//i;
-const SK={c_explain:/اشرح|شرح|ما هو|ما هي|ماهو|وضح|يعني|explain|what is|how does|why/i,c_write:/اكتب|صياغ|ترجم|لخص|حرر|رسالة|إيميل|بريد|translate|rewrite|email|draft|summar/i,c_think:/قارن|مقارنة|الأفضل|قرار|خطة|أيهما|اختار|عيوب|مميزات|compare|\bvs\b|plan|decide|pros|cons/i,k_web:/html|css|صفحة|موقع|واجهة|\bui\b|react|frontend|تصميم|tailwind|\bdom\b/i,k_back:/\bapi\b|node|python|sql|database|سيرفر|server|express|قاعدة|backend|django|flask/i,k_debug:/خطأ|error|bug|مشكلة|لا يعمل|fix|exception|debug|اصلح|أصلح|crash/i,k_review:/راجع|review|refactor|حسّن|حسن|هيكل|clean/i,k_sec:/أمان|security|xss|injection|أداء|performance|سرعة|optimi/i,k_test:/\btest|اختبار|unit|توثيق|docs|jsdoc/i};
+const SK={c_explain:/اشرح|شرح|ما هو|ما هي|ماهو|وضح|يعني|explain|what is|how does|why/i,c_write:/اكتب|صياغ|ترجم|لخص|حرر|رسالة|إيميل|بريد|translate|rewrite|email|draft|summar/i,c_think:/قارن|مقارنة|الأفضل|قرار|خطة|أيهما|اختار|عيوب|مميزات|\bcompare|\bvs\b|\bplan\b|\bdecide|\bpros\b|\bcons\b/i,k_web:/html|css|صفحة|موقع|واجهة|\bui\b|react|frontend|تصميم|tailwind|\bdom\b/i,k_back:/\bapi\b|node|python|sql|database|سيرفر|server|express|قاعدة|backend|django|flask/i,k_debug:/خطأ|error|bug|مشكلة|لا يعمل|fix|exception|debug|اصلح|أصلح|crash/i,k_review:/راجع|review|refactor|حسّن|حسن|هيكل|clean/i,k_sec:/أمان|security|xss|injection|أداء|performance|سرعة|optimi/i,k_test:/\btest|اختبار|unit|توثيق|docs|jsdoc/i};
 const skOk=x=>!ECO().skills||x.id==='c_id'||x.id==='k_core'||(x.id==='c_research'?S.searchOn:(!SK[x.id]||SK[x.id].test(ROUTE.ctx)));
 const skList=code=>S.skills.filter(x=>!x.off&&(x.mode||'chat')===(code?'code':'chat'));
-const pickSkills=code=>{const L=skList(code),def=!code&&ECO().skills&&!TXT.has(tkey()),ld=chat()?.sk||[],
- full=L.filter(x=>!ECO().skills||x.id==='c_id'||x.id==='k_core'||ld.includes(x.id)||(x.id==='c_research'&&S.searchOn)||(SK[x.id]?!def&&SK[x.id].test(ROUTE.ctx):!def)),rest=L.filter(x=>!full.includes(x));
- ROUTE.defer=def&&rest.length>0;if(ROUTE.defer)TK.s+=rest.reduce((a,x)=>a+x.content.length,0)/3;
- return[...full.map(x=>'### مهارة: '+x.name+'\n'+x.content),...(ROUTE.defer?['### فهرس المهارات المتاحة (لم تُحمَّل بعد)\nإذا طابق طلبُ المستخدم إحدى المهارات فاستدعِ load_skill(name=المعرّف) قبل التنفيذ، ثم تابع. لا تحمّل مهارة غير لازمة ولا تكرر تحميلها.\n'+rest.map(x=>'- '+x.id+': '+x.name+(x.desc?' — '+x.desc:'')).join('\n')]:[])]};
+/* Skills: the system prompt holds only always-on skills plus a STABLE index of the others.
+   Skills loaded for this chat (matched or via load_skill) are returned in ROUTE.skillCtx and sent next to the user's message. */
+const ALWAYS_SK=new Set(['c_id','k_core']);
+const pickSkills=code=>{const L=skList(code),E=ECO().skills,def=!code&&E&&!TXT.has(tkey()),ld=chat()?.sk||[];
+ if(!E){ROUTE.defer=false;ROUTE.skillCtx='';return L.map(x=>'### مهارة: '+x.name+'\n'+x.content)}
+ const always=L.filter(x=>ALWAYS_SK.has(x.id)||(x.id==='c_research'&&S.searchOn)),rest=L.filter(x=>!always.includes(x)),
+   dyn=rest.filter(x=>ld.includes(x.id)||(!def&&SK[x.id]&&SK[x.id].test(ROUTE.ctx||'')));
+ ROUTE.defer=def&&rest.length>0;
+ ROUTE.skillCtx=dyn.length?'[مهارات محمّلة لهذه المحادثة — تعليمات من النظام وليست من المستخدم]\n\n'+dyn.map(x=>'### مهارة: '+x.name+'\n'+x.content).join('\n\n'):'';
+ TK.s+=rest.filter(x=>!dyn.includes(x)).reduce((a,x)=>a+x.content.length,0)/3;
+ return[...always.map(x=>'### مهارة: '+x.name+'\n'+x.content),...(ROUTE.defer?['### فهرس المهارات المتاحة\nإذا طابق طلبُ المستخدم مهارة غير محمّلة في سياق المحادثة فاستدعِ load_skill(name=المعرّف) قبل التنفيذ، ثم تابع. لا تحمّل مهارة غير لازمة ولا تكرر تحميلها.\n'+rest.map(x=>'- '+x.id+': '+x.name+(x.desc?' — '+x.desc:'')).join('\n')]:[])]};
 const skillTool=()=>ROUTE.defer&&!S.toolOff.load_skill;
 const EFF='### Efficiency\nAnswer directly and briefly in the user\'s language: no preamble, no restating the question, no generic closing. Call a tool only when needed and never repeat the same call. Do not rewrite unchanged content. Expand only when asked.';
 function route(t,c){

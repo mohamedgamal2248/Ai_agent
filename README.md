@@ -36,3 +36,11 @@ api/sandbox.js        # Vercel Function: Vercel Sandbox backend
 ```
 
 Files after `settings.js` wrap `setO` (`const _o=setO; setO=function(){...}`), so they must stay after it.
+
+## Token economy (how requests are built)
+
+- **Stable system prompt**: rules, always-on skills and a fixed skills index only. Nothing that changes per turn goes there, so provider prompt caching keeps working.
+- **Per-turn context** (loaded skills, memory, local files, web research, project map, planner brief) is sent as labelled messages *after* the user's latest message (`ctxInsert` in `js/llm.js`).
+- **Tool-scoped rules**: `agentRules()` in `js/search.js` only describes tools loaded in the request.
+- **Adaptive reasoning** (`pickEffort` in `js/llm.js`) on OpenRouter: `minimal` for short chat, `low` for explanations, `medium` for coding/analysis, `high` after a failed tool/check or for the Multi-Agent planner. A fixed level in the Reasoning selector overrides it.
+- **Action log**: past assistant turns keep a one-line `[سجل تلقائي …]` of the tools they ran.

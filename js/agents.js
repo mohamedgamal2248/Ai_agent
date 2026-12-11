@@ -135,7 +135,7 @@ function plannerHistory(messages,limit){
   return recent;
 }
 async function runPlanner(messages,el,a){
-  const P=mres('p'),c=mcfg(),E=MX.cur;MX.cur=P;maTrace(a,'Planner','running','تجهيز الخطة');
+  const P=mres('p'),c=mcfg(),E=MX.cur;P.role='planner';MX.cur=P;maTrace(a,'Planner','running','تجهيز الخطة');
   const ph=document.createElement('details');ph.className='planp run';ph.open=true;
   ph.innerHTML='<summary><b class="i i-agents"></b><span class="pl" aria-live="polite"></span><span class="planstatus">تخطيط</span></summary><div class="pb"><div class="planprogress"><span></span></div><div class="plansteps" role="status" aria-live="polite">تجهيز السياق…</div></div>';
   (el.querySelector('.todohost')||el).before(ph);
