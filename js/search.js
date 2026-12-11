@@ -5,7 +5,7 @@ function tray(){syncGo();const t=$('#tray');t.innerHTML='';pend.forEach((f,i)=>{
 function paintSearch(){const b=$('#srch');if(!b)return;b.classList.toggle('on',!!S.searchOn);b.title=S.searchOn?'بحث الويب مفعّل ('+spName()+')':'بحث الويب متوقف';b.setAttribute('aria-pressed',S.searchOn?'true':'false')}
 $('#srch').onclick=()=>{S.searchOn=!S.searchOn;save();paintSearch();toast(S.searchOn?'تم تفعيل البحث ('+spName()+')':'تم إيقاف البحث')};
 $('#at').onclick=()=>$('#fi').click();$('#fi').onchange=async e=>{for(const f of e.target.files)await addFile(f);e.target.value='';tray()};
-function api(m){const fl=(m.files||[]).filter(f=>f.data);if(!fl.length)return{role:m.role,content:m.content};let t=m.content||'';fl.filter(f=>f.type==='text').forEach(f=>t+='\n\n[ملف: '+f.name+']\n'+f.data);const parts=[{type:'text',text:t||'حلّل المرفقات'}];fl.filter(f=>f.type==='image').forEach(f=>parts.push({type:'image_url',image_url:{url:f.data}}));return{role:m.role,content:parts}}
+function api(m){const fl=(m.files||[]).filter(f=>f.data);if(!fl.length)return{role:m.role,content:m.content};let t=m.content||'';fl.filter(f=>f.type==='text').forEach(f=>t+='\n\n[ملف: '+f.name+']\n'+f.data);const parts=[{type:'text',text:t||'حلّل المرفقات'}];fl.filter(f=>f.type==='image').forEach(f=>{if(f.vdesc)parts[0].text+='\n\n[وصف آلي للصورة '+(f.name||'')+' — النموذج الحالي لا يرى الصور]\n'+f.vdesc;else parts.push({type:'image_url',image_url:{url:f.data}})});return{role:m.role,content:parts}}
 /* Coding-agent rules are assembled from the tools actually loaded in this request.
    Guidance for a tool the model cannot see wastes tokens and invites calls to tools that do not exist. */
 function agentRules(has){
@@ -38,6 +38,7 @@ const lazy=lazyToolsConfig().enabled,loaded=new Set((lazy?enabledTools():ids.map
 const cloud=ids.some(x=>x.startsWith('cloud_'));
 return [
 (code?S.rulesCode:S.rules)||'',
+code?'':paProfile(),
 EFF,
 code?'':paRules(),
 fm?agentRules(has):'',
@@ -255,7 +256,7 @@ const ECO=()=>{const e=S.eco||(S.eco={search:true,tools:true,hist:true,skills:tr
 const ACTK=/اكتب|أنشئ|انشئ|اعمل|ابنِ|ابني|صمم|عدّل|عدل|غيّر|غير|أضف|اضف|احذف|أصلح|اصلح|صلح|حسّن|حسن|نفّذ|نفذ|طبّق|كمّل|كمل|ضيف|شيل|create|build|make|write|add|fix|edit|update|change|implement|refactor|delete|rename|generate|convert|install/i;
 const FILEK=/\.(html?|css|jsx?|tsx?|py|json|md|sql|php|java|cpp|go|rs)\b|index|ملف|مشروع|الصفحة|الموقع|تطبيق|سكربت|الكود|\bapp\b|\bpage\b|\bfile\b|project/i;
 const WEBK=/دلوقتي|النهارده|الان|اخر|احدث|عملة|عملات|سهم|أسهم|تدرج|إدراج|ادراج|تحليل|توقع|رئيس|وزير|قانون|إصدار|نسخة|ترند|اليوم|الآن|حالي|أحدث|آخر|جديد|مؤخر|سعر|أسعار|طقس|أخبار|خبر|نتيجة|مباراة|عاجل|202\d|ابحث|بحث|مصدر|مصادر|رابط|latest|current|today|news|price|weather|score|search|source|link|release|version|who is|https?:\/\//i;
-const SK={c_explain:/اشرح|شرح|ما هو|ما هي|ماهو|وضح|يعني|explain|what is|how does|why/i,c_write:/اكتب|صياغ|ترجم|لخص|حرر|رسالة|إيميل|بريد|translate|rewrite|email|draft|summar/i,c_think:/قارن|مقارنة|الأفضل|قرار|خطة|أيهما|اختار|عيوب|مميزات|\bcompare|\bvs\b|\bplan\b|\bdecide|\bpros\b|\bcons\b/i,k_web:/html|css|صفحة|موقع|واجهة|\bui\b|react|frontend|تصميم|tailwind|\bdom\b/i,k_back:/\bapi\b|node|python|sql|database|سيرفر|server|express|قاعدة|backend|django|flask/i,k_debug:/خطأ|error|bug|مشكلة|لا يعمل|fix|exception|debug|اصلح|أصلح|crash/i,k_review:/راجع|review|refactor|حسّن|حسن|هيكل|clean/i,k_sec:/أمان|security|xss|injection|أداء|performance|سرعة|optimi/i,k_test:/\btest|اختبار|unit|توثيق|docs|jsdoc/i};
+const SK={c_deep:/بحث معم[ّ]?ق|تقرير (شامل|مفصل|مفصّل)|ابحث(لي)? بعمق|deep research|in-depth report|comprehensive report/i,c_explain:/اشرح|شرح|ما هو|ما هي|ماهو|وضح|يعني|explain|what is|how does|why/i,c_write:/اكتب|صياغ|ترجم|لخص|حرر|رسالة|إيميل|بريد|translate|rewrite|email|draft|summar/i,c_think:/قارن|مقارنة|الأفضل|قرار|خطة|أيهما|اختار|عيوب|مميزات|\bcompare|\bvs\b|\bplan\b|\bdecide|\bpros\b|\bcons\b/i,k_web:/html|css|صفحة|موقع|واجهة|\bui\b|react|frontend|تصميم|tailwind|\bdom\b/i,k_back:/\bapi\b|node|python|sql|database|سيرفر|server|express|قاعدة|backend|django|flask/i,k_debug:/خطأ|error|bug|مشكلة|لا يعمل|fix|exception|debug|اصلح|أصلح|crash/i,k_review:/راجع|review|refactor|حسّن|حسن|هيكل|clean/i,k_sec:/أمان|security|xss|injection|أداء|performance|سرعة|optimi/i,k_test:/\btest|اختبار|unit|توثيق|docs|jsdoc/i};
 const skOk=x=>!ECO().skills||x.id==='c_id'||x.id==='k_core'||(x.id==='c_research'?S.searchOn:(!SK[x.id]||SK[x.id].test(ROUTE.ctx)));
 const skList=code=>S.skills.filter(x=>!x.off&&(x.mode||'chat')===(code?'code':'chat'));
 /* Skills: the system prompt holds only always-on skills plus a STABLE index of the others.

@@ -72,3 +72,32 @@ Generated files are stored in their own IndexedDB database (`AiWayOutputs`). A c
 The libraries are vendored in `vendor/` and loaded only when a tool first needs them: jsPDF (MIT), html-to-image (MIT), docx (MIT) and SheetJS mini (Apache-2.0).
 
 Tools that a message obviously needs are preloaded by keyword, for example pdf / word / excel / ملف / تقرير → `create_document`. This saves a `tool_search` round.
+
+### Extras (`js/extras.js`, `api/search.js`)
+
+- **Agent Skills (SKILL.md)**
+  - Imports skills from a GitHub folder or repo, a raw link, a zip file or pasted text (Settings → Skills).
+  - Only the name and description sit in the skills index. `load_skill` loads the instructions.
+  - `skill_file` reads bundled files on demand. Scripts are mounted for `python` at `/data/skills/<id>/`.
+  - `skill_create` lets the agent save a repeatable workflow as a skill. Skills can be exported as `SKILL.md`.
+- **Profile**
+  - Persona (`SOUL`) and "about me" (`USER`). Both are stable system-prompt blocks, so they stay in the cache.
+- **`chat_search`**
+  - Recalls things said in past conversations saved on the device.
+- **Office attachments**
+  - DOCX and PPTX are read as Markdown, and XLSX/XLS/ODS as CSV.
+  - `create_document` also writes **PPTX** (RTL-aware, through PptxGenJS).
+- **My files**
+  - Lists every generated file, with open, download and delete.
+- **Model fallback**
+  - On 429, 5xx or a network error before any output, the request is retried on a backup model. The default with OpenRouter is `openrouter/free`.
+- **Vision router**
+  - When the OpenRouter model cannot see images, a free vision model describes them first.
+- **Approvals and tool rules**
+  - The user is asked before paid actions (image generation). Optionally, also before MCP tools.
+  - Blocked words are refused in any tool input.
+  - The system prompt treats web, file and tool content as data, not instructions.
+- **Free web search**
+  - `/api/search` uses DuckDuckGo HTML, with Bing as a fallback. It is the default when no Jina key is set, and the fallback when a keyed provider rejects the key.
+- **Deep research skill (`c_deep`)**
+  - Splits a question into sub-topics, searches in parallel, verifies sources and writes a cited report that can be saved as PDF or Word.

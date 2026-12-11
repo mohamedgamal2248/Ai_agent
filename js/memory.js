@@ -85,7 +85,7 @@ async function loadState(){
   S.memory=Object.assign({enabled:true,auto:true,budget:650},S.memory||{});
   if(!S.jina)S.jina={key:'',endpoint:'https://s.jina.ai/',maxResults:4,queries:2};
   if((S.ver||0)<18){S.jina.queries=Math.max(3,+S.jina.queries||0);S.jina.maxResults=Math.max(5,+S.jina.maxResults||0);S.ver=18}
-  if(!['jina','exa','tavily'].includes(S.searchProvider))S.searchProvider='jina';
+  if(!['free','jina','exa','tavily'].includes(S.searchProvider))S.searchProvider='jina';
   if(!S.exa)S.exa={key:'',endpoint:'https://api.exa.ai/search'};
   if(!S.tavily)S.tavily={key:'',endpoint:'https://api.tavily.com/search',depth:'basic'};
   if(!S.providerCompat)S.providerCompat={};
@@ -93,6 +93,7 @@ async function loadState(){
   if(!S.ui)S.ui={chatQuery:''};
   if(!S.diagnostics)S.diagnostics=[];
   S.mode='chat';
+  if(typeof paMigrate==='function')paMigrate();
   await dbSet(S);
 }
 const prov=()=>S.providers.find(p=>p.id===S.active),chat=()=>S.chats.find(c=>c.id===S.cur);
