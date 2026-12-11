@@ -92,7 +92,7 @@ async function loadState(){
   if(!S.agent)S.agent={sourceDepth:'fast'};
   if(!S.ui)S.ui={chatQuery:''};
   if(!S.diagnostics)S.diagnostics=[];
-  S.mode=['code','multi'].includes(S.mode)?S.mode:'chat';
+  S.mode='chat';
   await dbSet(S);
 }
 const prov=()=>S.providers.find(p=>p.id===S.active),chat=()=>S.chats.find(c=>c.id===S.cur);

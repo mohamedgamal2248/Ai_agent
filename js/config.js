@@ -71,7 +71,7 @@ const DEFAULT_STATE=()=>({
   ui:{chatQuery:''},
   diagnostics:[]
 });
-let S=DEFAULT_STATE();const CODE=()=>S.mode==='code'||S.mode==='multi';
+let S=DEFAULT_STATE();const CODE=()=>false;/* personal-agent build: Coding and Multi Agent modes are retired; S.mode is always 'chat' */
 const DB_NAME='TradeChatLocalDB',DB_VER=6,DB_STORE='state',DB_KEY='app';
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB_NAME,DB_VER);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(DB_STORE))r.result.createObjectStore(DB_STORE);if(!r.result.objectStoreNames.contains('files'))r.result.createObjectStore('files',{keyPath:'path'});if(!r.result.objectStoreNames.contains('files2'))r.result.createObjectStore('files2',{keyPath:'key'});if(!r.result.objectStoreNames.contains('task_states'))r.result.createObjectStore('task_states',{keyPath:'key'});if(!r.result.objectStoreNames.contains('smart_documents'))r.result.createObjectStore('smart_documents',{keyPath:'id'});if(!r.result.objectStoreNames.contains('memories')){const st=r.result.createObjectStore('memories',{keyPath:'id'});st.createIndex('updated','updated')}};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function dbGet(){try{const db=await openDB();return await new Promise((resolve,reject)=>{const tx=db.transaction(DB_STORE,'readonly'),rq=tx.objectStore(DB_STORE).get(DB_KEY);rq.onsuccess=()=>resolve(rq.result||null);rq.onerror=()=>reject(rq.error)})}catch{return null}}

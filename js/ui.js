@@ -35,7 +35,7 @@ function codeBlock(lang,fn,code){
 }
 /* ---------- UI ---------- */
 const msgs=$('#msgs'),box=$('#chat'),SUGG={
-  chat:['اشرح لي مفهوماً صعباً بأسلوب بسيط','ساعدني أكتب رسالة مهنية مختصرة','لخّص لي فكرة أو نصاً طويلاً','اقترح خطة لتعلّم مهارة جديدة خلال 30 يوماً'],
+  chat:['اعمل لي ملف PDF فيه خطة مذاكرة أسبوعية','ذكّرني أشرب مية بعد ساعة','الطقس في القاهرة النهارده وبكرة','اعمل جدول Excel لمصاريف الشهر'],
   code:['ابنِ صفحة هبوط عصرية بـ HTML وCSS في ملف واحد','اكتب لعبة الثعبان (Snake) بـ HTML وJavaScript','اكتب سكربت Python يعيد تسمية ملفات مجلد دفعة واحدة','اشرح الفرق بين Promise وasync/await مع أمثلة']
 };
 function bubble(m){
@@ -103,7 +103,7 @@ document.addEventListener('click',e=>{if(!e.target.closest('.sourcepop')&&!e.tar
 window.addEventListener('resize',closeSourcePop);
 const homeExtra=()=>{const p=prov();return p&&p.model?'':'<button class="cta" onclick="openSet()">اضبط المزوّد والنموذج للبدء</button>'};
 function draw(){
-  const c=chat();if(c?.mode&&c.mode!==S.mode)S.mode=c.mode;applyMode();msgs.innerHTML='';
+  const c=chat();applyMode();msgs.innerHTML='';
   if(!c||!c.msgs.length){
     const code=CODE();
     msgs.innerHTML='<div class="empty"><span class="logo xl"><b></b><b></b><b></b></span><h1><span>'+greet()+'،</span> <span>'+(code?'ماذا نبني اليوم؟':'كيف أقدر أساعدك اليوم؟')+'</span></h1>'+homeExtra()+'<div class="sg">'+SUGG[CODE()?'code':'chat'].map(s=>'<button><span>'+s+'</span><b class="i i-arrow"></b></button>').join('')+'</div></div>';
@@ -162,12 +162,12 @@ function list(){
   }
   ranked.forEach(({c})=>{
     const d=document.createElement('div');d.className='ci'+(c.id===S.cur?' on':'');
-    d.innerHTML='<span class="cit">'+((c.mode==='code'||c.mode==='multi')?'<b class="i i-code ci-ic"></b>':'')+'<span>'+highlightTitle(c.title,q)+'</span></span><i title="حذف">✕</i>';
+    d.innerHTML='<span class="cit">'+'<span>'+highlightTitle(c.title,q)+'</span></span><i title="حذف">✕</i>';
     d.onclick=e=>{
       if(e.target.tagName==='I'){
         S.chats=S.chats.filter(x=>x.id!==c.id);
         if(S.cur===c.id)S.cur=S.chats[0]?.id||null;
-      }else{S.cur=c.id;S.mode=c.mode||'chat';closeSb()}
+      }else{S.cur=c.id;closeSb()}
       save();draw()
     };
     host.append(d);

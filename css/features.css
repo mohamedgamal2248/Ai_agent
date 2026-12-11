@@ -145,3 +145,13 @@
 .slashSuggestions small{color:var(--mut)}
 /* Integrated smart controls */
 .smartbar{display:flex;align-items:center;justify-content:flex-start;gap:6px;flex-wrap:wrap;margin:0 auto 6px;max-width:850px;direction:rtl}.smartbar button,.smartbar select,.effortLabel{border:1px solid var(--line,#d8d8dc);border-radius:10px;padding:6px 9px;font-size:11px;color:var(--fg);background:var(--bg,transparent);cursor:pointer}.effortLabel{display:flex;align-items:center;gap:5px}.effortLabel select{padding:2px;border:0;background:transparent}.reasonPanel,.smartPanel{max-width:850px;margin:0 auto 7px;border:1px solid var(--line,#ddd);border-radius:12px;padding:9px 12px;font-size:12px;max-height:240px;overflow:auto;background:var(--bg,transparent)}.reasonPanel summary{cursor:pointer}.reasonPanel #reasonText{white-space:pre-wrap;max-height:160px;overflow:auto;direction:auto}.smartTitle{font-weight:700;margin-bottom:7px;display:flex;justify-content:space-between}.smartCmd{display:flex;width:100%;gap:12px;text-align:start;padding:9px;border-bottom:1px solid var(--line,#ddd)}.smartCmd span{opacity:.7}.miniAction{border:1px solid var(--line,#ddd);border-radius:7px;padding:3px 8px;margin:5px;cursor:pointer}.docLine{padding:6px;border-bottom:1px solid var(--line,#ddd)}.contextTrack{height:7px;background:#9994;border-radius:9px;overflow:hidden}.contextTrack i{display:block;height:100%;background:#5b9a89}
+/* ---------- personal agent: generated files ---------- */
+.ofiles{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.ofile{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--soft);max-width:460px}
+.ofic{flex:none;width:42px;height:48px;border-radius:8px;display:grid;place-items:center;font:700 11px/1 system-ui,sans-serif;color:#fff;background:#6b7280;letter-spacing:.5px}
+.ofile[data-ext=PDF] .ofic{background:#d93025}.ofile[data-ext=DOC] .ofic{background:#2b59c3}.ofile[data-ext=XLS] .ofic,.ofile[data-ext=CSV] .ofic{background:#188038}.ofile[data-ext=HTML] .ofic{background:#e8710a}
+.oft{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.oft b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}.oft small{opacity:.65;font-size:12px}
+.ofile .btn{padding:6px 12px;font-size:13px}
+.ofimg{margin:0;max-width:460px}.ofimg img{display:block;width:100%;min-height:80px;border-radius:14px;border:1px solid var(--line);background:var(--soft)}
+.ofimg figcaption{margin-top:4px}.ofimg button{background:none;border:0;color:var(--fg);cursor:pointer;font-size:13px;padding:2px 0}
+#pacc{display:none}

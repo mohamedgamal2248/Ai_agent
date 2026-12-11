@@ -16,7 +16,7 @@
 <aside id="sb">
   <div class="bh"><div class="brand"><span class="logo"><b></b><b></b><b></b></span><span dir="ltr">AiWay</span></div><button class="ib sx" id="sx" aria-label="إغلاق"><b class="i i-x"></b></button></div>
   <button class="btn pri" id="nw"><b class="i i-plus"></b>محادثة جديدة</button>
-  <button class="btn" id="fmBtn"><b class="i i-folder"></b>إدارة الملفات</button>
+  <button class="btn" id="fmBtn" style="display:none"><b class="i i-folder"></b>إدارة الملفات</button>
   <div class="searchbar"><input type="search" id="chatq" placeholder="بحث في المحادثات…"></div>
   <div id="list"></div>
   <button class="btn" id="st"><b class="i i-sliders"></b>الإعدادات</button>
@@ -26,7 +26,7 @@
 <header>
   <div class="hs"><button class="ib menu" id="mn" aria-label="القائمة"><b class="i i-menu"></b></button></div>
   <button class="chip" id="mc" aria-haspopup="listbox" aria-expanded="false"><i class="dot" id="dt"></i><span id="mt">اختر نموذجاً</span><b class="i i-chev"></b></button>
-  <div class="he"><button class="modebtn" id="modeBtn" aria-haspopup="menu" aria-expanded="false"><b class="i i-chat" id="modeIc"></b><span id="modeLb">Chat</span><b class="i i-chev"></b></button></div>
+  <div class="he"><button class="modebtn" id="modeBtn" style="display:none" aria-haspopup="menu" aria-expanded="false"><b class="i i-chat" id="modeIc"></b><span id="modeLb">Chat</span><b class="i i-chev"></b></button></div>
 </header>
 <div id="chat"><div class="wrap" id="msgs"></div></div>
 <footer>
@@ -55,7 +55,7 @@
   <div class="tabs">
     <button class="on" data-t="p">المزوّد والنموذج</button>
     <button data-t="s">المهارات والشروط</button>
-    <button data-t="g">Multi Agent</button><button data-t="o">الأدوات</button><button data-t="m">أدوات خارجية</button><button data-t="a">النسخ الاحتياطي</button>
+    <button data-t="g" style="display:none">Multi Agent</button><button data-t="o">الأدوات</button><button data-t="m">أدوات خارجية</button><button data-t="a">النسخ الاحتياطي</button>
   </div>
   <div id="tp" class="settings-section active"></div>
   <div id="ts" class="settings-section"></div>
@@ -79,5 +79,6 @@
 <script src="js/voice.js"></script>
 <script src="js/economy.js"></script>
 <script src="js/cloud-sandbox.js"></script>
+<script src="js/personal.js"></script>
 </body>
 </html>

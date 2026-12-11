@@ -52,3 +52,23 @@ Files after `settings.js` wrap `setO` (`const _o=setO; setO=function(){...}`), s
 3. **Review gate** (opt-in, Settings → Multi Agent → «مراجِع أقوى في وضع Coding»): the reviewer model set in that tab reads the changed files once; real issues go back to the agent for one repair round. Costs one extra request per task.
 
 `AGENTS.md` (any case) is included automatically in the project context (up to 6000 chars).
+
+## Personal agent (current build)
+
+AiWay now runs as a single personal-agent mode. The Coding and Multi Agent modes are retired: their buttons are hidden, `CODE()` is always false, and `S.mode` is always `chat`. Their code remains inactive in the bundle.
+
+`js/personal.js` adds these tools:
+
+| Tool | What it does |
+|---|---|
+| `create_document` | Creates real downloadable PDF, Word, Excel, CSV, HTML, Markdown and text files. PDFs are rendered from Markdown through `html-to-image` and `jsPDF`, so Arabic shaping and RTL come out right. Pages break between blocks, not mid-line. |
+| `python` | Runs Python in a Pyodide Worker. It handles charts (matplotlib figures are returned as images), files saved to `/output` (offered for download) and attached text files (read from `/data`). Variables persist within a chat. |
+| `reminders` | Adds, lists and cancels reminders. They fire as browser notifications with a sound while the site is open. |
+| `weather` | Gets current weather and the forecast from Open-Meteo. No key needed. |
+| `generate_image` | Generates images through OpenRouter image models. It needs an OpenRouter provider. The model is set in Settings → Tools. |
+
+Generated files are stored in their own IndexedDB database (`AiWayOutputs`). A chat message keeps only `{id,name,mime,size}`, and the model never sees file bytes.
+
+The libraries are vendored in `vendor/` and loaded only when a tool first needs them: jsPDF (MIT), html-to-image (MIT), docx (MIT) and SheetJS mini (Apache-2.0).
+
+Tools that a message obviously needs are preloaded by keyword, for example pdf / word / excel / ملف / تقرير → `create_document`. This saves a `tool_search` round.

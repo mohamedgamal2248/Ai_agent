@@ -107,7 +107,7 @@ function shrink(ms){
     if(c&&(c.function.arguments||'').length>500)try{const j=JSON.parse(c.function.arguments);for(const k in j)if(typeof j[k]==='string'&&j[k].length>300){TK.s+=j[k].length/3;j[k]=j[k].slice(0,100)+' …(محفوظ في الملف)'}c.function.arguments=JSON.stringify(j)}catch{}
     tot-=n;if(tot<th*.4)break}}
 {const _f=window.fetch;window.fetch=function(u,o){try{if(/\/chat\/completions/.test(u)&&o?.body){TK.i+=String(o.body).length/3;TK.n++}}catch{}return _f.apply(this,arguments)}}
-const toolOn=t=>t.id==='tool_search'?!S.toolOff[t.id]:(!S.toolOff[t.id]&&(!t.id.startsWith('cloud_')||CODE())&&(t.id.startsWith('memory_')?S.mode==='chat'&&memCfg().enabled:t.id==='sub_agent'?subIds().length>0:t.id==='chromium_check'?CODE()&&!!chromiumPref().token:((t.id==='web_search'||t.id==='open_page')?S.searchOn:(ROUTE.files&&(!t.code||CODE())))));
+const toolOn=t=>t.pa?paOn(t):t.id==='tool_search'?!S.toolOff[t.id]:(!S.toolOff[t.id]&&(!t.id.startsWith('cloud_')||CODE())&&(t.id.startsWith('memory_')?S.mode==='chat'&&memCfg().enabled:t.id==='sub_agent'?subIds().length>0:t.id==='chromium_check'?CODE()&&!!chromiumPref().token:((t.id==='web_search'||t.id==='open_page')?S.searchOn:(ROUTE.files&&(!t.code||CODE())))));
 const hiddenTool=id=>CODE()&&(id==='cloud_chromium_install'||((id==='list_files'&&FSC.size<=80)||(id==='insert_lines'&&!S.toolOff.edit_file)));
 const enabledTools=()=>{const all=enabledToolIds();if(!lazyToolsConfig().enabled)return all.map(id=>cleanSchema(toolDefs[id])).filter(Boolean);const keep=new Set(['tool_search',...(CODE()&&ROUTE.files?['read_file','search_files','write_file','edit_file']:[]),...lazyToolState.loaded]);return all.filter(id=>keep.has(id)).map(id=>cleanSchema(toolDefs[id])).filter(Boolean)};
 

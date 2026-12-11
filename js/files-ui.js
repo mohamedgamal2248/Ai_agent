@@ -59,11 +59,11 @@ const MODES=[
   {id:'multi',name:'Multi Agent',desc:'مخطِّط قوي يضع الخطة + منفّذ أرخص ينفّذها بكل أدوات Coding',ic:'i-agents'}
 ];
 function applyMode(){
-  const m=['code','multi'].includes(S.mode)?S.mode:'chat',M=MODES.find(x=>x.id===m),cd=m!=='chat';
+  S.mode='chat';const m='chat',M=MODES.find(x=>x.id===m),cd=m!=='chat';
   document.documentElement.dataset.mode=cd?'code':'chat';$('#modeLb').textContent=M.name;$('#modeIc').className='i '+M.ic;$('#modeBtn').classList.toggle('code',cd);
   $('#in').placeholder=m==='multi'?'صف المهمة: المخطِّط يضع الخطة والمنفّذ ينفّذها…':cd?'صف ما تريد برمجته أو الصق الكود…':'اكتب رسالتك…';
 }
-function setMode(m){S.mode=m;const c=chat();if(c)c.mode=m;save();applyMode();if(!ctrl&&(!c||!c.msgs.length))draw()}
+function setMode(m){m='chat';S.mode=m;const c=chat();if(c)c.mode=m;save();applyMode();if(!ctrl&&(!c||!c.msgs.length))draw()}
 let popEl=null,popBtn=null;
 function closePop(){popEl?.remove();popEl=null;popBtn?.setAttribute('aria-expanded','false');popBtn=null}
 function openPop(btn,cls,html,center){

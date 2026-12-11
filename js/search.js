@@ -39,6 +39,7 @@ const cloud=ids.some(x=>x.startsWith('cloud_'));
 return [
 (code?S.rulesCode:S.rules)||'',
 EFF,
+code?'':paRules(),
 fm?agentRules(has):'',
 S.searchOn?searchRules():'',
 has('sub_agent')?SUBRULES:'',
