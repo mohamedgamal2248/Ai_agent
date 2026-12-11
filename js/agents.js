@@ -66,7 +66,7 @@ function subSettingsHTML(){const c=subCfg(),ms=prov()?.models||[];
 
 
 /* ---------- multi agent: strong planner + cheaper executor ---------- */
-const MD={pp:'',pm:'',ep:'',em:'',rp:'',rm:'',sp:'',sm:'',turns:4,context:8,parallelReads:true,preset:'balanced',router:true,review:true,aiReview:true,securityReview:true,retries:1,parallel:2,budget:24000,taskMemory:true,structured:true};
+const MD={pp:'',pm:'',ep:'',em:'',rp:'',rm:'',sp:'',sm:'',turns:4,context:8,parallelReads:true,preset:'balanced',router:true,review:true,aiReview:true,codeReview:false,securityReview:true,retries:1,parallel:2,budget:24000,taskMemory:true,structured:true};
 const mcfg=()=>{const c=S.multi||(S.multi={});for(const k in MD)if(c[k]===undefined)c[k]=MD[k];return c};
 function mres(r){const c=mcfg(),p=S.providers.find(x=>x.id===c[r+'p'])||prov();return{p,model:c[r+'m']||p?.model||''}}
 const XE=()=>S.mode==='multi'&&MX.e?{tools:enabledTools(),model:MX.e.model,prov:MX.e.p}:null;
@@ -101,6 +101,21 @@ function maTimeline(a){const r=a.ma;if(!r)return '';const events=r.events||[];co
 function maReview(a,vs){const failed=(a.tools||[]).filter(t=>!t.ok),modified=(a.tools||[]).filter(t=>t.ok&&['write_file','edit_file','insert_lines'].includes(t.name));const warnings=[];if(failed.length)warnings.push(failed.length+' أداة فشلت');if(vs.dirty)warnings.push('تعديل كود بدون فحص ناجح');if(vs.bad)warnings.push('فحص الكود اكتشف أخطاء');if(!modified.length&&a.ma?.route==='full')warnings.push('لم يُسجّل تعديل ملفات');return {ok:!warnings.length,warnings,modified:modified.length}}
 
 function maSecurityRisk(query,a){return /auth|token|password|secret|credential|api.key|permission|login|oauth|sql|inject|xss|security|أمان|كلمة مرور|صلاحيات|تسجيل الدخول|مفتاح/i.test(query+' '+(a.tools||[]).map(x=>x.path||'').join(' '))}
+/* Review gate for Coding mode: a (usually stronger) reviewer model reads the changed files and returns
+   blocking issues as JSON; the executor gets one repair round before it may deliver. */
+async function codeReviewGate(a,query,summary){
+  const R=mres('r');if(!R?.p?.key||!R.model)return null;
+  const paths=[...new Set((a.tools||[]).filter(x=>x.ok&&/^(write_file|edit_file|insert_lines)$/.test(x.name)).map(x=>x.path).filter(Boolean))].slice(0,6);
+  if(!paths.length)return null;
+  const files=paths.map(path=>{const f=FSC.get(path);return{path,content:(f?.content||'').slice(0,7000)}});
+  const system='You are a senior code reviewer for an AI coding agent. Read-only. Check the changed files against the user request: correctness bugs, missing requirements, runtime errors, broken UI logic, security holes. Ignore style and personal preference. Reply with JSON only: {"verdict":"pass"|"fix","issues":[{"file":"","problem":"","fix":""}]} with at most 5 issues, only issues you are confident are real. Write problem/fix in the user\'s language.';
+  const m=await _callModel([{role:'system',content:system},{role:'user',content:JSON.stringify({request:String(query||'').slice(0,1500),files,agentSummary:String(summary||'').slice(0,800)}).slice(0,40000)}],false,false,()=>{},()=>{},{tools:[],model:R.model,prov:R.p,effort:'high'});
+  if(UCTX.U)(a.reqs=a.reqs||[]).push({...normUsage(UCTX),agent:'reviewer',model:R.model,estimatedCost:costEstimate(normUsage(UCTX),R.p,R.model)});
+  const raw=String(m.content||'').replace(/^```(?:json)?\s*|\s*```$/g,'').trim();let j=null;try{j=JSON.parse(raw.slice(raw.indexOf('{'),raw.lastIndexOf('}')+1))}catch{}
+  if(!j)return{verdict:'pass',issues:[],note:'unparsable'};
+  const issues=(Array.isArray(j.issues)?j.issues:[]).filter(x=>x&&x.problem).slice(0,5).map(x=>({file:String(x.file||'').slice(0,120),problem:String(x.problem).slice(0,400),fix:String(x.fix||'').slice(0,400)}));
+  return{verdict:j.verdict==='fix'&&issues.length?'fix':'pass',issues};
+}
 async function maIndependentAudit(a,query,role){
   const model=mres(role==='security'?'s':'r');
   if(!model?.p?.key||!model.model)return{ok:false,report:'لم يُضبط نموذج المراجعة أو مفتاح API؛ لم تتم مراجعة AI.'};
@@ -200,6 +215,7 @@ function setG(){
   <div class="sk"><div><b>Smart Router</b><small>يتجاوز التخطيط في المهام البسيطة</small></div><button class="sw${c.router?' on':''}" data-masw="router" aria-pressed="${!!c.router}"></button></div>
   <div class="sk"><div><b>Local Reviewer</b><small>فحص النتائج والأدوات محليًا بدون طلب AI إضافي</small></div><button class="sw${c.review?' on':''}" data-masw="review" aria-pressed="${!!c.review}"></button></div>
   <div class="sk"><div><b>AI Reviewer مشروط</b><small>طلب إضافي فقط للتعديلات الكبيرة أو فشل التحقق المحلي</small></div><button class="sw${c.aiReview?' on':''}" data-masw="aiReview" aria-pressed="${!!c.aiReview}"></button></div>
+  <div class="sk"><div><b>مراجِع أقوى في وضع Coding</b><small>بعد أي تعديل، نموذج المراجِع (المحدد هنا) يفحص الملفات؛ لو لقى أخطاء حقيقية يرجّعها للوكيل يصلحها قبل التسليم. طلب إضافي واحد لكل مهمة.</small></div><button class="sw${c.codeReview?' on':''}" data-masw="codeReview" aria-pressed="${!!c.codeReview}"></button></div>
   <div class="sk"><div><b>Security AI مشروط</b><small>طلب إضافي فقط للمهام الحساسة؛ مراجعة استشارية وليست ضمان أمان</small></div><button class="sw${c.securityReview?' on':''}" data-masw="securityReview" aria-pressed="${!!c.securityReview}"></button></div>
   <div class="sk"><div><b>Shared Task Memory</b><small>ملخصات محلية قصيرة للمهام المنجزة</small></div><button class="sw${c.taskMemory?' on':''}" data-masw="taskMemory" aria-pressed="${!!c.taskMemory}"></button></div>
   <div class="sk"><div><b>قراءة المصادر بالتوازي</b><small>تسريع استدعاءات الملفات والويب المستقلة في مرحلة التخطيط</small></div><button type="button" class="sw${c.parallelReads?' on':''}" data-mpar aria-label="القراءة بالتوازي" aria-pressed="${!!c.parallelReads}"></button></div>`;

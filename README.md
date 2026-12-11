@@ -44,3 +44,11 @@ Files after `settings.js` wrap `setO` (`const _o=setO; setO=function(){...}`), s
 - **Tool-scoped rules**: `agentRules()` in `js/search.js` only describes tools loaded in the request.
 - **Adaptive reasoning** (`pickEffort` in `js/llm.js`) on OpenRouter: `minimal` for short chat, `low` for explanations, `medium` for coding/analysis, `high` after a failed tool/check or for the Multi-Agent planner. A fixed level in the Reasoning selector overrides it.
 - **Action log**: past assistant turns keep a one-line `[سجل تلقائي …]` of the tools they ran.
+
+## Completion gates (Coding mode)
+
+1. **verify_code** (local, automatic) after any code change.
+2. **Test gate**: if the last `run_code` / `cloud_test` failed, the agent cannot finish; it gets up to 2 repair rounds, then the reply is marked ⚠️ incomplete.
+3. **Review gate** (opt-in, Settings → Multi Agent → «مراجِع أقوى في وضع Coding»): the reviewer model set in that tab reads the changed files once; real issues go back to the agent for one repair round. Costs one extra request per task.
+
+`AGENTS.md` (any case) is included automatically in the project context (up to 6000 chars).

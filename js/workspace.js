@@ -462,9 +462,9 @@ window.aiwayChromiumSetup=function(){const current=chromiumConfig();const endpoi
  const token=prompt('Companion token (stored locally on this device)',current.token);if(token===null)return;localStorage.setItem(CHROMIUM_PREF_KEY,JSON.stringify({endpoint:u.href,token}));toast('تم حفظ إعداد Chromium محلياً');};
 window.aiwayTaskInspector=async function(){try{const list=await taskList();alert(list.length?list.map(x=>x.id+' · '+x.phase+' · '+x.goal.slice(0,70)).join('\n'):'لا توجد مهام محفوظة في مساحة العمل الحالية')}catch(e){alert('تعذرت قراءة حالة المهام: '+e.message)}};
 
-function projectMap(){const fs=[...FSC.values()].filter(vis).sort((a,b)=>a.path.localeCompare(b.path)),ag=FSC.get('AGENTS.md'),td=chat()?.todos;
+function projectMap(){const fs=[...FSC.values()].filter(vis).sort((a,b)=>a.path.localeCompare(b.path)),ag=FSC.get('AGENTS.md')||[...FSC.values()].find(f=>vis(f)&&/^agents\.md$/i.test(f.path)),td=(chat()?.todos||[]).filter(x=>!['تحضير وتنفيذ الملف','فحص النتيجة','تسليم الملف النهائي'].includes(x.text));
   let t='\n\n### مساحة العمل: '+wsName()+'\n'+(fs.length?fs.slice(0,80).map(f=>'- '+f.path+' ('+(f.content?f.content.split('\n').length:0)+' سطر)').join('\n')+(fs.length>80?'\n… و'+(fs.length-80)+' ملف آخر':''):'(فارغة)');
-  if(ag)t+='\n\n### AGENTS.md (تعليمات المشروع)\n'+ag.content.slice(0,3000);
+  if(ag)t+='\n\n### '+ag.path+' (تعليمات المشروع — محمّلة تلقائياً، لا تقرأها مرة أخرى)\n'+String(ag.content||'').slice(0,6000)+(String(ag.content||'').length>6000?'\n… (مقتطع؛ اقرأ الباقي بـ read_file عند الحاجة)':'');
   if(td?.length)t+='\n\n### قائمة المهام الحالية\n'+td.map(x=>'- ['+x.status+'] '+x.text).join('\n');return t}
 /* ---------- v33: project map sent once, then a one-line delta ---------- */
 const MAPST={msg:null,snap:null,len:0},lcOf=f=>f&&f.content?f.content.split('\n').length:0;
