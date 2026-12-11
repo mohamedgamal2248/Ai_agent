@@ -73,13 +73,31 @@ export function parseMojeek(html) {
   return out;
 }
 
+const STATUS = {};
 async function get(url, init = {}) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 9000);
+  const host = new URL(url).hostname;
   try {
-    const r = await fetch(url, { ...init, signal: ctl.signal, headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.8', Accept: 'text/html', ...(init.headers || {}) } });
+    const r = await fetch(url, { ...init, signal: ctl.signal, headers: { 'User-Agent': UA, 'Accept-Language': 'ar,en;q=0.8', Accept: 'text/html,application/json', ...(init.headers || {}) } });
+    STATUS[host] = r.status;
     return r.ok ? await r.text() : '';
-  } catch { return ''; } finally { clearTimeout(t); }
+  } catch (e) { STATUS[host] = 'error'; return ''; } finally { clearTimeout(t); }
+}
+
+// Keep only results that actually mention the query (engines sometimes serve generic pages to servers).
+export function relevant(results, q) {
+  const norm = (x) => String(x || '').toLowerCase().normalize('NFKC').replace(/[\u064B-\u065F]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  const toks = [...new Set(norm(q).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2 && !/^(the|and|for|with|what|how|من|في|على|عن|الى|إلى|ما|هو|هي)$/.test(w)))];
+  if (!toks.length) return results;
+  const need = Math.max(1, Math.ceil(toks.length * 0.5));
+  return results.filter((r) => { const h = norm(r.title + ' ' + r.description + ' ' + decodeURIComponent(r.url)); return toks.filter((w) => h.includes(w) || h.includes(w.replace(/^ال/, ''))).length >= need; });
+}
+
+async function wiki(q, ar, n) {
+  const lang = ar ? 'ar' : 'en';
+  const j = await get('https://' + lang + '.wikipedia.org/w/api.php?action=query&list=search&format=json&utf8=1&srlimit=' + Math.min(3, n) + '&srsearch=' + encodeURIComponent(q));
+  try { return (JSON.parse(j).query?.search || []).map((x) => ({ title: x.title + ' — Wikipedia', url: 'https://' + lang + '.wikipedia.org/wiki/' + encodeURIComponent(x.title.replace(/ /g, '_')), description: text(x.snippet) })); } catch { return []; }
 }
 
 export default async function handler(req, res) {
@@ -100,11 +118,13 @@ export default async function handler(req, res) {
   let results = [], source = '';
   const debug = {};
   for (const [name, run] of engines) {
-    const r = await run();
+    const r = relevant(await run(), q);
     debug[name] = r.length;
     if (r.length >= Math.min(3, n)) { results = r; source = name; break; }
     if (r.length > results.length) { results = r; source = name; }
   }
+  if (results.length < n) { const w = await wiki(q, ar, n); debug.wikipedia = w.length; if (w.length) { results = results.concat(w); source = source ? source + '+wikipedia' : 'wikipedia'; } }
+  debug.status = STATUS;
   const seen = new Set();
   results = results.filter((r) => { const k = r.url.replace(/[#?].*$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, n);
   res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
