@@ -1,0 +1,13 @@
+{
+  "name": "ai-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AiWay - Arabic AI chat agent with Vercel Sandbox cloud tools",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/sandbox": "^5.3.1"
+  }
+}
