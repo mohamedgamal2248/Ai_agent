@@ -44,6 +44,35 @@ export function parseBing(html) {
   return out;
 }
 
+export function parseDuckLite(html) {
+  const out = [], h = String(html);
+  const re = /<a([^>]*class=['"]result-link['"][^>]*)>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(h))) {
+    const href = (m[1].match(/href=['"]([^'"]+)['"]/i) || [])[1];
+    if (!href) continue;
+    let url = href.replace(/&amp;/g, '&');
+    const ud = url.match(/[?&]uddg=([^&]+)/);
+    if (ud) url = decodeURIComponent(ud[1]);
+    if (url.startsWith('//')) url = 'https:' + url;
+    const rest = h.slice(re.lastIndex, re.lastIndex + 3000);
+    const sn = rest.match(/class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/i);
+    if (okUrl(url)) out.push({ title: text(m[2]), url, description: text(sn?.[1]) });
+  }
+  return out;
+}
+
+export function parseMojeek(html) {
+  const out = [];
+  for (const b of String(html).split(/<li[^>]*>\s*<a[^>]+class="ob"/i).slice(1)) {
+    const u = b.match(/href="([^"]+)"/i);
+    const t = b.match(/<h2[^>]*>\s*<a[^>]*>([\s\S]*?)<\/a>/i);
+    const d = b.match(/<p class="s"[^>]*>([\s\S]*?)<\/p>/i);
+    if (u && okUrl(u[1])) out.push({ title: text(t?.[1] || u[1]), url: u[1].replace(/&amp;/g, '&'), description: text(d?.[1]) });
+  }
+  return out;
+}
+
 async function get(url, init = {}) {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 9000);
@@ -59,17 +88,26 @@ export default async function handler(req, res) {
   const n = Math.max(1, Math.min(10, parseInt(req.query.n, 10) || 6));
   const df = ['d', 'w', 'm', 'y'].includes(req.query.df) ? req.query.df : '';
   if (!q) { res.status(400).json({ error: 'q is required' }); return; }
-  let results = [], source = 'duckduckgo';
-  const body = new URLSearchParams({ q, kl: 'wt-wt', ...(df ? { df } : {}) });
-  results = parseDuck(await get('https://html.duckduckgo.com/html/', { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }));
-  if (!results.length) {
-    source = 'bing';
-    const fr = { d: 'ex1%3a%22ez1%22', w: 'ex1%3a%22ez2%22', m: 'ex1%3a%22ez3%22' }[df];
-    results = parseBing(await get('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&count=' + n + (fr ? '&filters=' + fr : '')));
+  const ar = /[\u0600-\u06FF]/.test(q);
+  const form = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  const fr = { d: 'ex1%3a%22ez1%22', w: 'ex1%3a%22ez2%22', m: 'ex1%3a%22ez3%22' }[df];
+  const engines = [
+    ['duckduckgo', async () => parseDuck(await get('https://html.duckduckgo.com/html/', { method: 'POST', body: new URLSearchParams({ q, kl: ar ? 'xa-ar' : 'wt-wt', ...(df ? { df } : {}) }), headers: form }))],
+    ['duckduckgo-lite', async () => parseDuckLite(await get('https://lite.duckduckgo.com/lite/', { method: 'POST', body: new URLSearchParams({ q, kl: ar ? 'xa-ar' : 'wt-wt', ...(df ? { df } : {}) }), headers: form }))],
+    ['mojeek', async () => parseMojeek(await get('https://www.mojeek.com/search?q=' + encodeURIComponent(q) + (df ? '&since=' + { d: 'day', w: 'week', m: 'month', y: 'year' }[df] : '')))],
+    ['bing', async () => parseBing(await get('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&count=' + n + (ar ? '&setlang=ar' : '&setlang=en') + (fr ? '&filters=' + fr : '')))],
+  ];
+  let results = [], source = '';
+  const debug = {};
+  for (const [name, run] of engines) {
+    const r = await run();
+    debug[name] = r.length;
+    if (r.length >= Math.min(3, n)) { results = r; source = name; break; }
+    if (r.length > results.length) { results = r; source = name; }
   }
   const seen = new Set();
   results = results.filter((r) => { const k = r.url.replace(/[#?].*$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, n);
   res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
   if (!results.length) { res.status(502).json({ error: 'no results from search engines', query: q }); return; }
-  res.status(200).json({ query: q, source, results });
+  res.status(200).json({ query: q, source, results, ...(req.query.debug ? { debug } : {}) });
 }
