@@ -145,3 +145,13 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
   KS_PASS=... android/build.sh   # محتاج android/aiway.keystore (مش في git)
   ```
 - لازم تحتفظ بنفس الـ keystore عشان التحديثات تتثبت فوق النسخة القديمة.
+
+## الاختبارات
+- `npm test`: اختبارات unit للـ API والأسعار، واختبارات end-to-end في Chromium ضد سيرفر وهمي بيقلد OpenAI (`tests/server.mjs`).
+- بتشتغل تلقائياً على كل push عبر GitHub Actions (`.github/workflows/test.yml`).
+- `npm run serve:test`: يشغّل نفس السيرفر محلياً على المنفذ 8817.
+- التقييم بنموذج حقيقي (مش جزء من `npm test` لأنه بيكلف فلوس):
+  ```bash
+  AIWAY_EVAL_URL=https://openrouter.ai/api/v1 AIWAY_EVAL_KEY=... AIWAY_EVAL_MODEL=... node tests/eval/run.mjs
+  ```
+  30 مهمة عربي وإنجليزي في `tests/eval/tasks.json` بتقيس اختيار الأداة الصح والإجابة.
