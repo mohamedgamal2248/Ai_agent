@@ -1,6 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/sandbox.js": { "maxDuration": 300 }
-  }
+    "api/sandbox.js": { "maxDuration": 300 },
+    "api/meta.js": { "maxDuration": 300 }
+  },
+  "rewrites": [
+    { "source": "/api/meta/v1/:path*", "destination": "/api/meta?path=:path*" }
+  ]
 }
