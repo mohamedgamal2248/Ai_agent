@@ -1,5 +1,7 @@
 /* ===== AiWay Vercel Sandbox cloud execution integration ===== */
 const CLOUD_CONFIG_KEY='aiway_cloud_sandbox_v1';
+// /api/sandbox is no longer deployed (Phase 0): drop any stored sandbox secret from this browser.
+try{localStorage.removeItem(CLOUD_CONFIG_KEY)}catch{}
 const cloudData=()=>{try{return JSON.parse(localStorage.getItem(CLOUD_CONFIG_KEY)||'{}')}catch{return {}}};
 const cloudStore=v=>localStorage.setItem(CLOUD_CONFIG_KEY,JSON.stringify(v));
 const cloudWorkspaceKey=()=>String(S.ws?.cur||'default');

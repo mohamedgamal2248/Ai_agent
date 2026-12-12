@@ -1,6 +1,10 @@
 // Bridge for the AiWay Android app (window.AiWayNative exists only inside the app).
 (()=>{
-const N=window.AiWayNative;if(!N)return;
+const NB=window.AiWayNative;if(!NB)return;
+// App 1.1+ requires the per-session token the app injects into this page; 1.0 has no token argument.
+const LEGACY=(()=>{try{return String(NB.version())==='1.0'}catch{return true}})();
+const tok=async()=>{for(let i=0;i<40&&!window.__AIWAY_TOK;i++)await new Promise(r=>setTimeout(r,75));return window.__AIWAY_TOK||''};
+const N={save:async(...a)=>LEGACY?NB.save(...a):NB.save(await tok(),...a),toast:async t=>LEGACY?NB.toast(t):NB.toast(await tok(),t),share:async t=>LEGACY?NB.share(t):NB.share(await tok(),t)};
 document.documentElement.classList.add('in-app');
 const BLOBS=new Map(),mk=URL.createObjectURL.bind(URL),rv=URL.revokeObjectURL.bind(URL);
 URL.createObjectURL=o=>{const u=mk(o);if(o instanceof Blob)BLOBS.set(u,o);return u};

@@ -1,5 +1,6 @@
 // Free web search for AiWay (no API key): DuckDuckGo HTML results, with Bing HTML as a fallback.
 // GET /api/search?q=...&n=6&df=d|w|m|y  ->  { query, source, results:[{title,url,description}] }
+import { guard } from './_lib/guard.js';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'", nbsp: ' ', apos: "'" };
 const text = (s) => String(s || '')
@@ -102,6 +103,7 @@ async function wiki(q, ar, n) {
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') { res.status(405).json({ error: 'GET only' }); return; }
+  if (!guard(req, res, { name: 'search', limit: 30 })) return;
   const q = String(req.query.q || '').trim().slice(0, 300);
   const n = Math.max(1, Math.min(10, parseInt(req.query.n, 10) || 6));
   const df = ['d', 'w', 'm', 'y'].includes(req.query.df) ? req.query.df : '';
@@ -116,18 +118,15 @@ export default async function handler(req, res) {
     ['bing', async () => parseBing(await get('https://www.bing.com/search?q=' + encodeURIComponent(q) + '&count=' + n + (ar ? '&setlang=ar' : '&setlang=en') + (fr ? '&filters=' + fr : '')))],
   ];
   let results = [], source = '';
-  const debug = {};
   for (const [name, run] of engines) {
     const r = relevant(await run(), q);
-    debug[name] = r.length;
     if (r.length >= Math.min(3, n)) { results = r; source = name; break; }
     if (r.length > results.length) { results = r; source = name; }
   }
-  if (results.length < n) { const w = await wiki(q, ar, n); debug.wikipedia = w.length; if (w.length) { results = results.concat(w); source = source ? source + '+wikipedia' : 'wikipedia'; } }
-  debug.status = STATUS;
+  if (results.length < n) { const w = await wiki(q, ar, n); if (w.length) { results = results.concat(w); source = source ? source + '+wikipedia' : 'wikipedia'; } }
   const seen = new Set();
   results = results.filter((r) => { const k = r.url.replace(/[#?].*$/, ''); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, n);
   res.setHeader('Cache-Control', 'public, s-maxage=600, stale-while-revalidate=3600');
   if (!results.length) { res.status(502).json({ error: 'no results from search engines', query: q }); return; }
-  res.status(200).json({ query: q, source, results, ...(req.query.debug ? { debug } : {}) });
+  res.status(200).json({ query: q, source, results });
 }

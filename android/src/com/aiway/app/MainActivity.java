@@ -61,6 +61,28 @@ public class MainActivity extends Activity {
     final Handler ui = new Handler(Looper.getMainLooper());
     // a save waiting for the storage permission (Android 9 and older)
     String[] pendingSave;
+    // Secret handed only to the main frame of our own site; sandboxed iframes get the bridge object too
+    // (WebView injects it into every frame) but cannot read this value, so their calls are refused.
+    final String TOKEN = newToken();
+    static final String VERSION = "1.1";
+
+    static String newToken() {
+        byte[] b = new byte[24];
+        new java.security.SecureRandom().nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x));
+        return sb.toString();
+    }
+
+    void injectToken(WebView v, String url) {
+        Uri u = Uri.parse(url == null ? "" : url);
+        if (!"https".equals(u.getScheme()) || !HOST.equalsIgnoreCase(u.getHost())) return;
+        v.evaluateJavascript("window.__AIWAY_TOK='" + TOKEN + "'", null);
+    }
+
+    boolean ok(String tok) {
+        return tok != null && java.security.MessageDigest.isEqual(tok.getBytes(), TOKEN.getBytes());
+    }
 
     boolean isNight() {
         return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -162,7 +184,13 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView v, String url) {
+                injectToken(v, url);
+            }
+
+            @Override
             public void onPageFinished(WebView v, String url) {
+                injectToken(v, url);
                 bar.setVisibility(View.GONE);
                 CookieManager.getInstance().flush();
                 if (pendingShare != null) deliverShare();
@@ -226,8 +254,8 @@ public class MainActivity extends Activity {
                 if (url.startsWith("blob:")) {
                     // Fallback: the page bridge (js/app.js) normally handles blob downloads itself.
                     String js = "(async()=>{try{const b=await (await fetch('" + url.replace("'", "\\'") + "')).blob();"
-                            + "const r=new FileReader();r.onload=()=>AiWayNative.save('download',b.type||'application/octet-stream',String(r.result).split(',')[1],false);"
-                            + "r.readAsDataURL(b)}catch(e){AiWayNative.toast('تعذر تنزيل الملف')}})()";
+                            + "const r=new FileReader();r.onload=()=>AiWayNative.save(window.__AIWAY_TOK,'download',b.type||'application/octet-stream',String(r.result).split(',')[1],false);"
+                            + "r.readAsDataURL(b)}catch(e){AiWayNative.toast(window.__AIWAY_TOK,'تعذر تنزيل الملف')}})()";
                     web.evaluateJavascript(js, null);
                     return;
                 }
@@ -307,7 +335,15 @@ public class MainActivity extends Activity {
     void saveFile(String name, String mime, String b64, boolean open) {
         name = cleanName(name);
         if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
-        mime = mime.split(";")[0].trim();
+        mime = mime.split(";")[0].trim().toLowerCase(java.util.Locale.ROOT);
+        String lower = name.toLowerCase(java.util.Locale.ROOT);
+        if (mime.equals("application/vnd.android.package-archive") || lower.matches(".*\\.(apk|apks|xapk|aab|dex|jar)$")) {
+            toast("الملف ده نوعه ممنوع لأسباب أمان");
+            return;
+        }
+        // Only hand types that are safe to view to another app; everything else is just saved.
+        if (open && !mime.matches("image/.*|audio/.*|video/.*|text/plain|text/csv|application/pdf|application/json|"
+                + "application/vnd\\.openxmlformats-officedocument\\..*|application/msword|application/vnd\\.ms-.*")) open = false;
         if (!name.contains(".")) name += extFor(mime);
         if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
             pendingSave = new String[]{name, mime, b64, open ? "1" : ""};
@@ -372,15 +408,17 @@ public class MainActivity extends Activity {
     /** Methods the page calls through window.AiWayNative. */
     class Bridge {
         @JavascriptInterface
-        public void save(final String name, final String mime, final String b64, final boolean open) {
+        public void save(final String tok, final String name, final String mime, final String b64, final boolean open) {
+            if (!ok(tok)) return;
             ui.post(new Runnable() { public void run() { saveFile(name, mime, b64, open); } });
         }
 
         @JavascriptInterface
-        public void toast(String s) { MainActivity.this.toast(s); }
+        public void toast(String tok, String s) { if (ok(tok)) MainActivity.this.toast(s); }
 
         @JavascriptInterface
-        public void share(final String text) {
+        public void share(final String tok, final String text) {
+            if (!ok(tok)) return;
             ui.post(new Runnable() {
                 public void run() {
                     Intent i = new Intent(Intent.ACTION_SEND);
@@ -392,7 +430,7 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String version() { return "1.0"; }
+        public String version() { return VERSION; }
     }
 
     void handleIntent(Intent i) {
