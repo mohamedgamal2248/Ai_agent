@@ -240,3 +240,69 @@ Object.assign(PA_KEYS,{chat_search:/افتكر|قلتلك|قولتلك|قلت ل
   skill_create:/احفظ (الطريقة|دي كمهارة|كمهارة)|اعمل(ها)? مهارة|skill/i});
 PA_IDS.add('chat_search');PA_IDS.add('skill_file');PA_IDS.add('skill_create');
 {const _mk=mkRec;mkRec=function(n,a,ok,out){const r=_mk(n,a,ok,out);if(n==='chat_search')r.p=String(a.query||'');else if(n==='skill_file')r.p=String(a.path||'');else if(n==='skill_create')r.p=String(a.name||'');return r}}
+
+/* ---------- Muse prices (USD / 1M tokens: input, output, cached input) ----------
+   Per dev.meta.ai pricing as reported in Dec 2026. Editable per model in Settings → cost. Web search grounding is billed
+   separately at $2.50 per 1,000 queries. Muse Ember bills the whole request at 3x when input exceeds 200K tokens. */
+Object.assign(COST_PRICES,{
+ 'muse-wonder-1.0':[4,20,.2],'muse-wonder':[4,20,.2],
+ 'muse-spark-1.3':[1.25,4.25,.15],'muse-spark-1.2':[1.25,4.25,.15],'muse-spark-1.1':[1.25,4.25,.15],'muse-spark':[1.25,4.25,.15],
+ 'muse-spark-1.3-contributor':[.1,.2,.002],
+ 'muse-ember-1.0':[.1,.5,.004],'muse-ember':[.1,.5,.004],'muse-ember-1.1':[.1,.5,.004]});
+const META_SEARCH_PER_QUERY=.0025,EMBER11_FREE_UNTIL=Date.parse('2026-12-16T07:59:59Z');
+{const _cp=costPrice;costPrice=function(p,model){const m=String(model||p?.model||'').toLowerCase().split('/').pop();
+  if(/^muse-ember-1\.1$/.test(m)&&Date.now()<EMBER11_FREE_UNTIL&&isMeta(p?.url))return{input:0,output:0,cached:0,source:'reference (مجاني حتى 15 ديسمبر)'};
+  if(/contributor/.test(m)&&!COST_PRICES[m]&&/muse-spark/.test(m))return{input:.1,output:.2,cached:.002,source:'reference'};
+  return _cp(p,model)}}
+{const _ce=costEstimate;costEstimate=function(rec,p,model){const v=_ce(rec,p,model),m=String(model||p?.model||'').toLowerCase();
+  return v!=null&&/muse-ember/.test(m)&&isMeta(p?.url)&&(rec?.in||0)>200000?v*3:v}}
+
+/* ---------- Meta built-in web search (Responses API, server-side web_search tool) ---------- */
+const metaProv=()=>S.providers.find(p=>isMeta(p.url)&&p.key);
+/* one-time: switch keyless free search to Meta once a Meta key exists (user can switch back in Settings) */
+function metaAuto(){if(!S.paMetaSearchV&&S.searchProvider==='free'&&metaProv()){S.paMetaSearchV=1;S.searchProvider='meta';save()}}
+SEARCH_PROVIDERS.meta='Meta (بحث Muse المدمج)';SEARCH_EP.meta='/api/meta/v1/responses';
+function metaSearchModel(p){const c=S.pa?.metaSearchModel;if(c)return c;const ms=p.models||[];return ms.find(m=>/^muse-ember-1\.0$/.test(m))||ms.find(m=>/ember/.test(m))||ms.find(m=>/^muse-spark-1\.3$/.test(m))||'muse-spark-1.3'}
+async function metaSearch({query,max_results,fresh,domains}){
+  const p=metaProv();if(!p)throw Error('أضف مزوّد Meta (Muse) بمفتاح API في الإعدادات لاستخدام بحث Meta');
+  query=String(query||'').trim();if(!query)throw Error('Search query required');
+  const model=metaSearchModel(p),lim=searchLimit(max_results);
+  const ask='ابحث في الويب الآن عن: '+query+(domains?.length?'\nاقتصر على المواقع: '+domains.join(', '):'')+(fresh?'\nركّز على نتائج آخر '+fresh+' يوم.':'')
+    +'\nأعد ملخصاً دقيقاً بالحقائق والأرقام والتواريخ كما وردت في المصادر، واذكر المصدر بجانب كل معلومة. لا تخمّن، وقل صراحة إن لم تجد. اكتب بلغة السؤال.';
+  const body={model,input:ask,tools:[{type:'web_search',search_context_size:S.pa?.metaSearchCtx||'low'}],include:['web_search_call.action.sources'],max_output_tokens:1400};
+  const post=b=>fetch(base(p.url)+'/responses',{method:'POST',signal:ctrl?.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+p.key},body:JSON.stringify(b)});
+  let r=await post(body);
+  if(r.status===400||r.status===422){const t=await r.text();if(/include/i.test(t)){delete body.include;r=await post(body)}else if(/search_context_size/i.test(t)){body.tools=[{type:'web_search'}];r=await post(body)}else throw Error('Meta search '+r.status+': '+t.slice(0,200))}
+  if(!r.ok)throw Error('Meta search '+r.status+': '+(await r.text()).slice(0,200));
+  const j=await r.json(),out=j.output||[],calls=out.filter(x=>/web_search/.test(x.type||'')),srcs=new Map();let text='';
+  for(const x of calls)for(const s of x.action?.sources||x.sources||[])if(s.url&&!srcs.has(s.url))srcs.set(s.url,{title:s.title||'',url:s.url});
+  for(const x of out)if(x.type==='message')for(const c of x.content||[]){if(c.text)text+=(text?'\n':'')+c.text;for(const an of c.annotations||[])if(an.url){const o=srcs.get(an.url)||{title:an.title||'',url:an.url};if(!o.title)o.title=an.title||'';o.cited=1;srcs.set(an.url,o)}}
+  if(!text&&typeof j.output_text==='string')text=j.output_text;
+  const U=j.usage||{},rec={agent:'web_search',model,provider:p.url,in:U.input_tokens??null,out:U.output_tokens??null,cr:U.input_tokens_details?.cached_tokens||0,cw:0,queries:Math.max(1,calls.length),nou:U.input_tokens==null};
+  rec.estimatedCost=(costEstimate(rec,p,model)||0)+rec.queries*META_SEARCH_PER_QUERY;rec.costSource='estimate';
+  const am=chat()?.msgs?.at(-1);if(am&&am.role==='assistant'){(am.reqs=am.reqs||[]).push(rec);save()}
+  const list=[...srcs.values()].sort((a,b)=>(b.cited||0)-(a.cited||0)).slice(0,lim);
+  const results=list.length?list.map((s,i)=>({rank:i+1,title:s.title||domainOf(s.url),url:s.url,description:'',content:i===0?text.slice(0,6000):'',publishedTime:''})):[{rank:1,title:'Meta web search',url:'',description:'',content:text.slice(0,6000),publishedTime:''}];
+  return{query,answer:text.slice(0,6000),results,engine:'meta:'+model,queries:rec.queries}}
+{const _ws=webSearch;webSearch=async function(a){
+  metaAuto();if(S.searchProvider==='meta')return metaSearch(a);return _ws(a)}}
+{const _sh=searchSettingsHTML;searchSettingsHTML=function(){let h=_sh();if(S.searchProvider!=='meta')return h;
+  const p=metaProv(),ms=p?.models?.length?p.models:META_MODELS,cur=S.pa?.metaSearchModel||'',ctx=S.pa?.metaSearchCtx||'low';
+  const box=`<div class="note">${p?'يستخدم مفتاح مزوّد Meta المحفوظ («'+esc(p.name||'Meta')+'»). ':'⚠️ أضف مزوّد Meta (Muse) بمفتاح API أولاً. '}البحث يتم داخل Meta عبر أداة <code>web_search</code> في Responses API، ويُحسب كتوكنز النموذج + 2.5$ لكل 1000 استعلام.</div>
+    <div class="grid2"><label>نموذج البحث<select id="msm"><option value="">تلقائي (الأرخص المتاح)</option>${ms.map(m=>`<option${m===cur?' selected':''}>${esc(m)}</option>`).join('')}</select></label>
+    <label>حجم سياق البحث<select id="msc">${['low','medium','high'].map(v=>`<option value="${v}"${v===ctx?' selected':''}>${{low:'low (أرخص)',medium:'medium',high:'high (أدق)'}[v]}</option>`).join('')}</select></label></div>`;
+  return h.replace(/<label>[^<]*API Key<input[^>]*id="sk"[^>]*><\/label>\s*<label>Search Endpoint<input[^>]*id="se"[^>]*><\/label>/,box)}}
+{const _cs=collectSearch;collectSearch=function(){if($('#msm')){S.pa=S.pa||{};S.pa.metaSearchModel=$('#msm').value;S.pa.metaSearchCtx=$('#msc').value}_cs()}}
+/* Meta searches and summarizes server-side, so one call replaces the multi-query plan (each Meta query is billed). */
+const metaRows=r=>(r.results||[]).filter(x=>x.url).map(x=>{const d=domainOf(x.url);return{...x,domain:d,trust:trustOf(d).l,age:null}});
+{const _dr=deepJinaResearch;deepJinaResearch=async function(t){metaAuto();if(S.searchProvider!=='meta'||!metaProv())return _dr(t);
+  const q=cleanQ(t),ts=isTimeSensitive(t),fresh=ts?30:0,plan={queries:[q],focus:q.slice(0,80),timeSensitive:ts,topic:'general'};
+  try{const r=await metaSearch({query:t,max_results:8,fresh}),rows=metaRows(r);
+    return{plan,fresh,errors:[],results:[{title:'ملخص بحث Meta (مع المصادر)',url:rows[0]?.url||'',domain:'meta.ai',trust:'-',age:null,description:r.answer},...rows.map(x=>({...x,content:''}))]}}
+  catch(e){logDiag('search','meta search failed',e.message);return{plan,fresh,errors:[e.message],results:[]}}}}
+{const _wt=toolFn.web_search;toolFn.web_search=async a=>{metaAuto();if(S.searchProvider!=='meta'||!metaProv())return _wt(a);
+  const q=String(a.query||'').trim();if(!q)throw Error('query مطلوب');
+  if(CUR&&++CUR.su>WEB_LIM()[0])throw Error('بلغت الحد الأقصى لعمليات البحث في هذه الرسالة ('+WEB_LIM()[0]+'). أجب الآن بأفضل ما جمعته.');
+  const rd=+a.recency_days||0,r=await metaSearch({query:q,max_results:a.max_results||6,fresh:rd>0?Math.min(rd,365):(isTimeSensitive(q)?30:0),domains:parseDoms((Array.isArray(a.domains)?a.domains:[]).join(' ')).slice(0,10)});
+  return{query:q,engine:r.engine,answer:r.answer,sources:metaRows(r).map(x=>({title:x.title,url:x.url,source:x.domain,trust:x.trust})),
+    note:'ملخص من بحث Meta المدمج مع مصادره. استشهد بالمصادر، وافتح مصدراً بـ open_page فقط إذا احتجت التحقق من رقم مهم.'}}}

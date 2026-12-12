@@ -101,3 +101,16 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
   - `/api/search` uses DuckDuckGo HTML, with Bing as a fallback. It is the default when no Jina key is set, and the fallback when a keyed provider rejects the key.
 - **Deep research skill (`c_deep`)**
   - Splits a question into sub-topics, searches in parallel, verifies sources and writes a cited report that can be saved as PDF or Word.
+
+## بحث Meta المدمج وأسعار Muse
+- مزوّد بحث جديد اسمه **Meta (بحث Muse المدمج)**. بيستخدم أداة `web_search` في Responses API (`/api/meta/v1/responses`) بمفتاح مزوّد Meta المحفوظ.
+- بيتفعّل تلقائياً مرة واحدة بس لو كان البحث على "مجاني" وفيه مفتاح Meta.
+- استدعاء واحد بيرجّع ملخص ومصادر، بدل خطة فيها كذا استعلام.
+- التكلفة = توكنز نموذج البحث + 2.5$ لكل 1000 استعلام. بتتسجّل في استهلاك الرسالة.
+- الإعدادات ← بحث الويب: نموذج البحث (الافتراضي هو أرخص نموذج Ember متاح)، وحجم سياق البحث (low/medium/high).
+- أسعار Muse مسجّلة في `COST_PRICES` بالدولار لكل مليون توكن:
+  - Wonder: 4 / 20
+  - Spark 1.1–1.3: 1.25 / 4.25
+  - Ember 1.0: 0.10 / 0.50، وبتتضاعف ×3 لو المدخلات أكتر من 200K
+  - Contributor: 0.10 / 0.20
+  - Ember 1.1: مجاني حتى 15 ديسمبر 2026
