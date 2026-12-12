@@ -278,7 +278,7 @@ async function metaSearch({query,max_results,fresh,domains}){
   for(const x of calls)for(const s of x.action?.sources||x.sources||[])if(s.url&&!srcs.has(s.url))srcs.set(s.url,{title:s.title||'',url:s.url});
   for(const x of out)if(x.type==='message')for(const c of x.content||[]){if(c.text)text+=(text?'\n':'')+c.text;for(const an of c.annotations||[])if(an.url){const o=srcs.get(an.url)||{title:an.title||'',url:an.url};if(!o.title)o.title=an.title||'';o.cited=1;srcs.set(an.url,o)}}
   if(!text&&typeof j.output_text==='string')text=j.output_text;
-  const U=j.usage||{},rec={agent:'web_search',model,provider:p.url,in:U.input_tokens??null,out:U.output_tokens??null,cr:U.input_tokens_details?.cached_tokens||0,cw:0,queries:Math.max(1,calls.length),nou:U.input_tokens==null};
+  const U=j.usage||{},rec={ts:Date.now(),agent:'web_search',model,provider:p.url,in:U.input_tokens??null,out:U.output_tokens??null,cr:U.input_tokens_details?.cached_tokens||0,cw:0,queries:Math.max(1,calls.length),nou:U.input_tokens==null};
   rec.estimatedCost=(costEstimate(rec,p,model)||0)+rec.queries*META_SEARCH_PER_QUERY;rec.costSource='estimate';
   const am=chat()?.msgs?.at(-1);if(am&&am.role==='assistant'){(am.reqs=am.reqs||[]).push(rec);save()}
   const list=[...srcs.values()].sort((a,b)=>(b.cited||0)-(a.cited||0)).slice(0,lim);
@@ -304,5 +304,5 @@ const metaRows=r=>(r.results||[]).filter(x=>x.url).map(x=>{const d=domainOf(x.ur
   const q=String(a.query||'').trim();if(!q)throw Error('query مطلوب');
   if(CUR&&++CUR.su>WEB_LIM()[0])throw Error('بلغت الحد الأقصى لعمليات البحث في هذه الرسالة ('+WEB_LIM()[0]+'). أجب الآن بأفضل ما جمعته.');
   const rd=+a.recency_days||0,r=await metaSearch({query:q,max_results:a.max_results||6,fresh:rd>0?Math.min(rd,365):(isTimeSensitive(q)?30:0),domains:parseDoms((Array.isArray(a.domains)?a.domains:[]).join(' ')).slice(0,10)});
-  return{query:q,engine:r.engine,answer:r.answer,sources:metaRows(r).map(x=>({title:x.title,url:x.url,source:x.domain,trust:x.trust})),
+  return{query:q,engine:r.engine,cached:r.cached||undefined,answer:r.answer,sources:metaRows(r).map(x=>({title:x.title,url:x.url,source:x.domain,trust:x.trust})),
     note:'ملخص من بحث Meta المدمج مع مصادره. استشهد بالمصادر، وافتح مصدراً بـ open_page فقط إذا احتجت التحقق من رقم مهم.'}}}

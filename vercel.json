@@ -1,10 +1,32 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "api/sandbox.js": { "maxDuration": 300 },
-    "api/meta.js": { "maxDuration": 300 }
+    "api/sandbox.js": {
+      "maxDuration": 300
+    },
+    "api/meta.js": {
+      "maxDuration": 300
+    }
   },
   "rewrites": [
-    { "source": "/api/meta/v1/:path*", "destination": "/api/meta?path=:path*" }
+    {
+      "source": "/api/meta/v1/:path*",
+      "destination": "/api/meta?path=:path*"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/sw.js",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        },
+        {
+          "key": "Service-Worker-Allowed",
+          "value": "/"
+        }
+      ]
+    }
   ]
 }
