@@ -4,14 +4,18 @@
    only {id,name,mime,size}, and the model only sees a short result, never the file bytes. */
 const PA_IDS=new Set(['create_document','python','reminders','weather','generate_image']);
 const paCfg=()=>S.pa||(S.pa={imageModel:'google/gemini-2.5-flash-image'});
-const imgProv=()=>(S.providers||[]).find(p=>/openrouter\.ai/i.test(p.url||'')&&p.key);
+const orImgProv=()=>(S.providers||[]).find(p=>/openrouter\.ai/i.test(p.url||'')&&p.key);
+const metaImgProv=()=>(S.providers||[]).find(p=>isMeta(p.url)&&p.key);
+/* image engine: Meta Muse Image when a Meta key exists (auto), else OpenRouter; the user can pin one in Settings → Tools */
+const imgEngine=()=>{const e=S.pa?.imageEngine;if(e==='openrouter'&&orImgProv())return'openrouter';if(e==='meta'&&metaImgProv())return'meta';return metaImgProv()?'meta':orImgProv()?'openrouter':''};
+const imgProv=()=>imgEngine()==='meta'?metaImgProv():orImgProv();
 const paOn=t=>!S.toolOff[t.id]&&(!t.when||t.when())&&(t.id!=='generate_image'||!!imgProv());
 TOOL_META.push(
  {id:'create_document',name:'إنشاء ملفات',desc:'ينشئ ملفات حقيقية قابلة للتنزيل: PDF (بدعم كامل للعربية) وWord وExcel وCSV وHTML وMarkdown ونص.',badge:1,pa:1},
  {id:'python',name:'مفسّر Python',desc:'تشغيل Python داخل المتصفح للحسابات وتحليل البيانات والرسوم البيانية وإنتاج ملفات. يقرأ الملفات النصية المرفقة.',badge:1,pa:1},
  {id:'reminders',name:'التذكيرات',desc:'ضبط تذكيرات وتنبيهات (إشعار المتصفح) وعرضها وإلغاؤها. تعمل طالما الموقع مفتوح.',badge:1,pa:1},
  {id:'weather',name:'الطقس',desc:'الطقس الحالي والتوقعات لأي مدينة عبر Open-Meteo، بدون مفتاح.',badge:1,pa:1},
- {id:'generate_image',name:'توليد الصور',desc:'توليد صور من وصف نصي عبر نماذج الصور في OpenRouter (يتطلب مفتاح OpenRouter، والصورة مدفوعة).',badge:1,pa:1});
+ {id:'generate_image',name:'توليد الصور',desc:'توليد صور من وصف نصي: Muse Image من Meta تلقائياً لو عندك مفتاح Meta، أو نماذج الصور في OpenRouter.',badge:1,pa:1});
 Object.assign(ACT,{create_document:['i-plus','إنشاء ملف'],python:['i-code','Python'],reminders:['i-check','تذكير'],weather:['i-search','الطقس'],generate_image:['i-plus','توليد صورة']});
 
 /* ---------- generated-file store ---------- */
@@ -258,7 +262,7 @@ toolFn.generate_image=async a=>{
   if(name==='python'&&ok&&out&&!out.ok)r.wn=String(out.error||'').split('\n').pop().slice(0,160);
   const f=out&&OUTS.get(out);if(f?.length)r.of=f}return r}}
 const fileIc=n=>{const e=(n.split('.').pop()||'').toLowerCase();return e==='pdf'?'PDF':e==='docx'?'DOC':e==='xlsx'?'XLS':e==='csv'?'CSV':e.toUpperCase().slice(0,4)};
-const ofCard=f=>/^image\//.test(f.mime)?'<figure class="ofimg"><img data-oimg="'+esc(f.id)+'" alt="'+esc(f.name)+'"><figcaption><button type="button" data-odl="'+esc(f.id)+'">تنزيل '+esc(f.name)+'</button></figcaption></figure>'
+const ofCard=f=>/^image\//.test(f.mime)?imgCard(f)
   :'<div class="ofile" data-ext="'+esc(fileIc(f.name))+'"><span class="ofic">'+esc(fileIc(f.name))+'</span><span class="oft"><b>'+esc(f.name)+'</b><small>'+fmtBytes(f.size||0)+'</small></span>'+(/pdf|html|image|text/.test(f.mime)?'<button type="button" class="btn" data-oopen="'+esc(f.id)+'">فتح</button>':'')+'<button type="button" class="btn pri" data-odl="'+esc(f.id)+'">تنزيل</button></div>';
 {const _ah=actHTML;actHTML=function(r,key,st){const h=_ah(r,key,st);return r.of?.length?h+'<div class="ofiles">'+r.of.map(ofCard).join('')+'</div>':h}}
 async function outBlob(id){const o=await outGet(id);if(!o){toast('الملف لم يعد موجوداً على هذا الجهاز');return null}return o}
@@ -274,7 +278,7 @@ const PA_KEYS={
   python:/احسب|حساب|رسم[ة]? بيان|رسم بياني|chart|plot|graph|تحليل (ال)?بيانات|إحصا|احصا|متوسط|انحراف|python|بايثون|معادل|calculate|compute|statistic|data analysis|csv/i,
   reminders:/ذك[ّ]?رني|فك[ّ]?رني|نبهني|نبّهني|منب[ّ]?ه|تذكير|remind|alarm|timer|مؤقت|بعد \d+ ?(دقيق|ساع)|الساعة \d/i,
   weather:/طقس|الجو |الجو$|درجة الحرارة|حرارة|مطر|weather|forecast|temperature/i,
-  generate_image:/ارسم|ارسملي|صور[ةه] (ل|عن|فيها)|اعمل(ي|لي)? صور|ول[ّ]?د صور|توليد صور|لوجو|شعار|image of|generate (an )?image|draw|logo|illustration/i};
+  generate_image:/ارسم|ارسملي|صمم(لي)? صور|صمملي|[أا]نشئ(لي)? صور|اعمل(لي)? (صور|لوجو|بوستر|خلفي)|صورة (ل|عن|فيها|بتاعة)|بوستر|poster|خلفية (للموبايل|للشاشة|wallpaper)|wallpaper|صور[ةه] (ل|عن|فيها)|اعمل(ي|لي)? صور|ول[ّ]?د صور|توليد صور|لوجو|شعار|image of|generate (an )?image|draw|logo|illustration/i};
 {const _r=route;route=function(t,c){_r(t,c);if(!lazyToolsConfig().enabled)return;const ids=enabledToolIds(),s=ROUTE.ctx||t||'';for(const id in PA_KEYS)if(ids.includes(id)&&PA_KEYS[id].test(s))lazyToolState.loaded.add(id)}}
 /* Stable capability note for the system prompt (changes only when the user toggles a tool). */
 function paRules(){const ids=enabledToolIds(),has=id=>ids.includes(id),L=[];
@@ -282,7 +286,7 @@ function paRules(){const ids=enabledToolIds(),has=id=>ids.includes(id),L=[];
   if(has('python'))L.push('- python: حسابات دقيقة، تحليل بيانات المرفقات، رسوم بيانية (matplotlib)، وإنتاج ملفات.');
   if(has('reminders'))L.push('- reminders: تذكيرات وتنبيهات.');
   if(has('weather'))L.push('- weather: الطقس والتوقعات.');
-  if(has('generate_image'))L.push('- generate_image: توليد صور (مدفوعة؛ فقط عند الطلب).');
+  if(has('generate_image'))L.push('- generate_image: لما المستخدم يطلب صورة أو رسمة أو لوجو أو بوستر أو خلفية، استدعِ generate_image فوراً (prompt إنجليزي مفصّل: الموضوع، الأسلوب، الإضاءة، الألوان، التكوين) ولا تكتب وصفاً بدل الصورة. الصورة بتظهر للمستخدم تلقائياً؛ رد بعدها بسطر واحد بس.');
   if(has('web_search'))L.push('- web_search / open_page: معلومات حديثة من الويب.');
   if(has('chat_search'))L.push('- chat_search: تذكّر ما قاله المستخدم في محادثات سابقة.');
   if(has('skill_create'))L.push('- skill_create: احفظ طريقة عمل متكررة كمهارة بعد موافقة المستخدم.');
@@ -290,5 +294,8 @@ function paRules(){const ids=enabledToolIds(),has=id=>ids.includes(id),L=[];
 
 /* ---------- settings: image model ---------- */
 {const _so=setO;setO=function(){_so();const R=$('#to');if(!R||R.querySelector('#paImg'))return;const card=R.querySelector('[data-tool="generate_image"]')?.closest('.tc');if(!card)return;
-  card.insertAdjacentHTML('beforeend','<div class="toolcard" id="paImg"><div><b>نموذج توليد الصور (OpenRouter)</b><small>'+(imgProv()?'يُستخدم مفتاح OpenRouter المحفوظ.':'أضف مزوّد OpenRouter بمفتاح لتفعيل الأداة.')+'</small></div><input type="text" dir="ltr" value="'+esc(paCfg().imageModel)+'" style="max-width:260px"></div>');
-  R.querySelector('#paImg input').onchange=e=>{paCfg().imageModel=e.target.value.trim()||'google/gemini-2.5-flash-image';save();toast('تم الحفظ')}}}
+  const e=S.pa?.imageEngine||'auto',now=imgEngine(),opt=(v,t)=>'<option value="'+v+'"'+(v===e?' selected':'')+'>'+t+'</option>';
+  card.insertAdjacentHTML('beforeend','<div class="toolcard" id="paImg"><div><b>محرّك توليد الصور</b><small>'+(now==='meta'?'شغال حالياً: Muse Image من Meta (حوالي 0.01$ للصورة).':now==='openrouter'?'شغال حالياً: OpenRouter ('+esc(paCfg().imageModel||'google/gemini-2.5-flash-image')+').':'أضف مزوّد Meta أو OpenRouter بمفتاح لتفعيل الأداة.')+'</small></div><select style="max-width:200px">'+opt('auto','تلقائي')+opt('meta','Meta Muse Image')+opt('openrouter','OpenRouter')+'</select></div>'
+   +'<div class="toolcard" id="paImgOr"'+(now==='openrouter'?'':' hidden')+'><div><b>نموذج OpenRouter للصور</b><small>يُستخدم لما المحرّك OpenRouter.</small></div><input type="text" dir="ltr" value="'+esc(paCfg().imageModel||'')+'" style="max-width:260px"></div>');
+  R.querySelector('#paImg select').onchange=ev=>{S.pa=S.pa||{};S.pa.imageEngine=ev.target.value==='auto'?undefined:ev.target.value;save();R.querySelector('#paImg')?.remove();R.querySelector('#paImgOr')?.remove();setO();toast('تم الحفظ')};
+  R.querySelector('#paImgOr input').onchange=ev=>{paCfg().imageModel=ev.target.value.trim()||'google/gemini-2.5-flash-image';save();toast('تم الحفظ')}}}

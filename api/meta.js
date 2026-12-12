@@ -2,7 +2,7 @@
 // /api/meta/v1/<path> is rewritten here (vercel.json). The user's own key arrives in the Authorization header
 // and is forwarded as-is; nothing is stored or logged.
 const UPSTREAM = 'https://api.meta.ai/v1/';
-const ALLOWED = /^(models|models\/[\w.:-]+|chat\/completions|responses)$/;
+const ALLOWED = /^(models|models\/[\w.:-]+|chat\/completions|responses|images\/generations)$/;
 
 export default async function handler(req, res) {
   const path = String(req.query.path || '').replace(/^\/+|\/+$/g, '');

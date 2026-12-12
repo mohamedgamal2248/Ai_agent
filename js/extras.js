@@ -182,7 +182,7 @@ function paConfirm(title,body){return new Promise(res=>{const d=document.createE
 const paBlockList=()=>String(S.pa?.block||'').split(/\n|,|،/).map(x=>x.trim().toLowerCase()).filter(x=>x.length>1);
 {const _rt=runToolCall;runToolCall=async function(tc){const name=tc.function.name,raw=String(tc.function.arguments||'').toLowerCase();
   const hit=paBlockList().find(w=>raw.includes(w));if(hit&&!['memory_search','chat_search','tool_search','load_skill'].includes(name))throw Error('منعت قواعد الأدوات هذا الاستدعاء لأنه يحتوي «'+hit+'». لا تحاول الالتفاف؛ أخبر المستخدم.');
-  if(name==='generate_image'&&S.pa?.approvePaid!==false){let pr='';try{pr=JSON.parse(tc.function.arguments||'{}').prompt||''}catch{}if(!await paConfirm('توليد صورة (مدفوع)',String(pr).slice(0,400)))throw Error('رفض المستخدم تنفيذ هذه العملية. لا تكررها إلا إذا طلبها صراحة.')}
+  if(name==='generate_image'&&(imgEngine()==='meta'?S.pa?.approveMetaImg===true:S.pa?.approvePaid!==false)){let pr='';try{pr=JSON.parse(tc.function.arguments||'{}').prompt||''}catch{}if(!await paConfirm('توليد صورة (مدفوع)',String(pr).slice(0,400)))throw Error('رفض المستخدم تنفيذ هذه العملية. لا تكررها إلا إذا طلبها صراحة.')}
   if(name.startsWith('mcp_')&&S.pa?.askMcp){if(!await paConfirm('تشغيل أداة خارجية: '+name.replace(/^mcp_/,''),String(tc.function.arguments||'').slice(0,500)))throw Error('رفض المستخدم تنفيذ هذه الأداة الخارجية.')}
   return _rt(tc)}}
 
@@ -227,7 +227,7 @@ const bindAcc=el=>el?.querySelector('.acch')?.addEventListener('click',()=>el.cl
   bindAcc($('#paFb'));$('#fbSave').onclick=()=>{fb.prov=$('#fbP').value;fb.model=$('#fbM').value.trim();P.vision=$('#vMode').value;P.visionModel=$('#vModel').value.trim()||PA_DEF.visionModel;save();toast('تم الحفظ')}}}
 {const _so=setO;setO=function(){_so();const R=$('#to');if(!R||R.querySelector('#paRules'))return;const P=S.pa||(S.pa={...PA_DEF});
   R.insertAdjacentHTML('afterbegin',accBlock('paRules','الموافقات وقواعد الأدوات',
-    '<div class="toolcard"><div><b>اسأل قبل العمليات المدفوعة</b><small>مثل توليد الصور</small></div><button class="sw'+(P.approvePaid!==false?' on':'')+'" id="apPaid"></button></div>'
+    '<div class="toolcard"><div><b>اسأل قبل العمليات المدفوعة</b><small>مثل توليد الصور عبر OpenRouter (صور Muse من Meta بتتعمل على طول)</small></div><button class="sw'+(P.approvePaid!==false?' on':'')+'" id="apPaid"></button></div>'
     +'<div class="toolcard"><div><b>اسأل قبل تشغيل أي أداة خارجية (MCP)</b><small>تعرض المدخلات قبل الإرسال</small></div><button class="sw'+(P.askMcp?' on':'')+'" id="apMcp"></button></div>'
     +'<label>كلمات ممنوعة في مدخلات الأدوات (سطر لكل كلمة) — مثل رقم تليفونك أو بريدك<textarea class="edit" id="apBlock" style="min-height:70px">'+esc(P.block||'')+'</textarea></label><div class="row"><button class="btn" id="apSave">حفظ القواعد</button></div>'));
   bindAcc($('#paRules'));
