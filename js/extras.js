@@ -168,7 +168,7 @@ let ORMODELS=null;
 async function orModalities(id){try{if(!ORMODELS){const j=await (await fetch('https://openrouter.ai/api/v1/models')).json();ORMODELS=new Map((j.data||[]).map(m=>[m.id,m.architecture?.input_modalities||[]]))}return ORMODELS.get(id)||null}catch{return null}}
 async function needVision(){const v=S.pa?.vision||'auto',p=prov();if(v==='off'||!p)return false;if(v==='always')return true;
   if(/openrouter\.ai/i.test(p.url||'')){const m=await orModalities(p.model);return!!m&&!m.includes('image')}return false}
-async function describeImages(text){const vp=imgProv();if(!vp)throw Error('يحتاج مزوّد OpenRouter بمفتاح');
+async function describeImages(text){const vp=orImgProv();if(!vp)throw Error('يحتاج مزوّد OpenRouter بمفتاح');
   for(const f of pend.filter(f=>f.type==='image'&&f.data&&!f.vdesc)){
     const r=await fetch(vp.url.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+vp.key,'HTTP-Referer':location.origin,'X-Title':'AiWay'},
       body:JSON.stringify({model:S.pa.visionModel||PA_DEF.visionModel,messages:[{role:'user',content:[{type:'text',text:'صف هذه الصورة بدقة لنموذج لا يرى الصور. انسخ أي نص أو أرقام فيها حرفياً، وصف الجداول والرسوم والأشخاص والألوان والتفاصيل المهمة. سؤال المستخدم عنها: '+(String(text||'').slice(0,500)||'(بدون سؤال)')},{type:'image_url',image_url:{url:f.data}}]}],max_tokens:900})});
@@ -182,7 +182,7 @@ function paConfirm(title,body){return new Promise(res=>{const d=document.createE
 const paBlockList=()=>String(S.pa?.block||'').split(/\n|,|،/).map(x=>x.trim().toLowerCase()).filter(x=>x.length>1);
 {const _rt=runToolCall;runToolCall=async function(tc){const name=tc.function.name,raw=String(tc.function.arguments||'').toLowerCase();
   const hit=paBlockList().find(w=>raw.includes(w));if(hit&&!['memory_search','chat_search','tool_search','load_skill'].includes(name))throw Error('منعت قواعد الأدوات هذا الاستدعاء لأنه يحتوي «'+hit+'». لا تحاول الالتفاف؛ أخبر المستخدم.');
-  if(name==='generate_image'&&(imgEngine()==='meta'?S.pa?.approveMetaImg===true:S.pa?.approvePaid!==false)){let pr='';try{pr=JSON.parse(tc.function.arguments||'{}').prompt||''}catch{}if(!await paConfirm('توليد صورة (مدفوع)',String(pr).slice(0,400)))throw Error('رفض المستخدم تنفيذ هذه العملية. لا تكررها إلا إذا طلبها صراحة.')}
+  if(name==='generate_image'&&imgEngine()&&(imgEngine()==='meta'?S.pa?.approveMetaImg===true:S.pa?.approvePaid!==false)){let pr='';try{pr=JSON.parse(tc.function.arguments||'{}').prompt||''}catch{}if(!await paConfirm('توليد صورة (مدفوع)',String(pr).slice(0,400)))throw Error('رفض المستخدم تنفيذ هذه العملية. لا تكررها إلا إذا طلبها صراحة.')}
   if(name.startsWith('mcp_')&&S.pa?.askMcp){if(!await paConfirm('تشغيل أداة خارجية: '+name.replace(/^mcp_/,''),String(tc.function.arguments||'').slice(0,500)))throw Error('رفض المستخدم تنفيذ هذه الأداة الخارجية.')}
   return _rt(tc)}}
 

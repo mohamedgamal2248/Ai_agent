@@ -244,7 +244,7 @@ toolFn.weather=async a=>{
 toolDefs.generate_image=fd('generate_image','Generate an image from a text description with an image model. The image is shown to the user in the chat. Paid per image; use only when the user asks for an image/picture/logo/illustration. Write a detailed prompt in English for best quality.',{
   prompt:{type:'string',description:'Detailed description of the image'},aspect_ratio:{type:'string',enum:['1:1','16:9','9:16','4:3','3:4'],description:'default 1:1'}},['prompt']);
 toolFn.generate_image=async a=>{
-  const p=imgProv();if(!p)throw Error('توليد الصور يحتاج مزوّد OpenRouter بمفتاح في الإعدادات');
+  const p=orImgProv();if(!p)throw Error('توليد الصور يحتاج مزوّد Meta أو OpenRouter بمفتاح في الإعدادات');
   const prompt=String(a.prompt||'').trim();if(!prompt)throw Error('اكتب وصف الصورة');
   const body={model:paCfg().imageModel||'google/gemini-2.5-flash-image',modalities:['image','text'],messages:[{role:'user',content:prompt}]};
   if(a.aspect_ratio&&a.aspect_ratio!=='1:1')body.image_config={aspect_ratio:a.aspect_ratio};
@@ -253,7 +253,8 @@ toolFn.generate_image=async a=>{
   const msg=j.choices?.[0]?.message||{},imgs=(msg.images||[]).map(x=>x.image_url?.url||x.url).filter(Boolean);
   if(!imgs.length)throw Error('النموذج لم يُرجع صورة'+(msg.content?': '+String(msg.content).slice(0,160):''));
   const files=[];for(const[i,u]of imgs.slice(0,4).entries()){const m=u.match(/^data:([^;]+);base64,(.*)$/);const blob=m?b64Blob(m[2],m[1]):await (await fetch(u)).blob();files.push(await outPut('image_'+(i+1)+'.'+((blob.type.split('/')[1]||'png').replace('jpeg','jpg')),blob.type||'image/png',blob))}
-  if(j.usage)try{(window.PA_USAGE=window.PA_USAGE||[]).push(j.usage)}catch{}
+  {const u=j.usage||{},rec={ts:Date.now(),agent:'image',model:body.model,provider:p.url,in:u.prompt_tokens||0,out:u.completion_tokens||0,cr:0,cw:0,costSource:Number.isFinite(u.cost)?'provider':'unknown'};
+   if(Number.isFinite(u.cost))rec.cost=u.cost;const am=CUR?.a;if(am){(am.reqs=am.reqs||[]).push(rec);save()}else logUsage(rec)}
   return withFiles({ok:true,images:files.length,model:body.model,note:'الصورة ظهرت للمستخدم في المحادثة؛ لا تصفها بالتفصيل.'},files)};
 
 /* ---------- file cards on tool records ---------- */

@@ -132,7 +132,12 @@ async function _callModel(messages,tools=true,stream=true,onDelta=()=>{},onTool=
   const p=X?.prov||prov(),key=X?(p.url||'')+'|'+(X.model||p.model):tkey(),force=FORCE;FORCE=null;messages=cachePrep(messages,p,X?.model||p.model);
   const want=tools&&(X?X.tools:enabledTools()).length>0;
   const build=mode=>{const b={model:X?.model||p.model,messages:mode==='text'?toTextMsgs(messages):messages,stream,temperature:CODE()?.2:.6};const effort=X?.effort||pickEffort(),mdl=X?.model||p.model;if(/openrouter\.ai/i.test(p.url||'')){if(!NOREASON.has(key))b.reasoning={effort};if(/^(openai\/)?(o[1-9]|gpt-5|gpt-6)/i.test(mdl))delete b.temperature}else if(smartCfg().effort!=='off'&&/openai\.com/i.test(p.url||'')&&/^(o[1-9]|gpt-5|gpt-6)/i.test(mdl)){b.reasoning_effort=effort==='minimal'?'low':effort;delete b.temperature;}if(stream&&!NOUSAGE.has(key))b.stream_options={include_usage:true};if(mode==='req'||mode==='auto'){b.tools=X?X.tools:enabledTools();b.tool_choice=mode==='req'?force:'auto'}return b};
-  const post=b=>{agentRequest(AGENT_RUN,b);return fetch(base(p.url)+'/chat/completions',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+p.key},body:JSON.stringify(/api\.openai\.com/i.test(p.url||'')?{...b,prompt_cache_key:'aiway-'+S.mode+'-'+(S.memory?.cacheId||(S.memory.cacheId=uid(),save(),S.memory.cacheId))}:b)})};
+  const post0=b=>{agentRequest(AGENT_RUN,b);return fetch(base(p.url)+'/chat/completions',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+p.key},body:JSON.stringify(/api\.openai\.com/i.test(p.url||'')?{...b,prompt_cache_key:'aiway-'+S.mode+'-'+(S.memory?.cacheId||(S.memory.cacheId=uid(),save(),S.memory.cacheId))}:b)})};
+  // 429: wait and retry up to twice (Retry-After when the provider sends it, else 2s then 5s), as long as the wait is short.
+  const post=async b=>{for(let i=0;;i++){const r=await post0(b);if(r.status!==429||i>=2)return r;
+    const ra=parseFloat(r.headers.get('retry-after')),wait=Number.isFinite(ra)&&ra>=0?ra*1000:[2000,5000][i];if(wait>20000)return r;
+    try{await r.body?.cancel()}catch{}toast('النموذج مشغول، هعيد المحاولة بعد '+Math.max(1,Math.ceil(wait/1000))+' ث…');
+    await new Promise((ok,no)=>{const t=setTimeout(ok,wait);ctrl?.signal?.addEventListener('abort',()=>{clearTimeout(t);no(new DOMException('Aborted','AbortError'))},{once:true})})}};
   let mode=!want?'none':TXT.has(key)?'text':force?'req':'auto',r=await post(build(mode)),err='';
   const fail=async()=>{err=await r.text();logDiag('llm-http','HTTP '+r.status+' ['+mode+']',err.slice(0,700))};
   // Some OpenAI-compatible gateways reject Anthropic cache_control blocks. Retry safely without them.
