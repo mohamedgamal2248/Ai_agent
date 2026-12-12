@@ -146,6 +146,12 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
   ```
 - لازم تحتفظ بنفس الـ keystore عشان التحديثات تتثبت فوق النسخة القديمة.
 
+## التخزين
+- البيانات في IndexedDB `AiWayData`: الإعدادات، والمفاتيح، وكل محادثة، وكل رسالة في سجل منفصل (`js/store.js`).
+- المرفقات الكبيرة في `AiWayAttach` (`js/attach.js`). الذكريات في `TradeChatLocalDB.memories`.
+- أول تحميل بعد التحديث بيرحّل السجل القديم ويسيبه زي ما هو؛ الاسترجاع من الإعدادات ← النسخ الاحتياطي.
+- شكل قاعدة السيرفر المستقبلية: `docs/schema.sql`.
+
 ## الاختبارات
 - `npm test`: اختبارات unit للـ API والأسعار، واختبارات end-to-end في Chromium ضد سيرفر وهمي بيقلد OpenAI (`tests/server.mjs`).
 - بتشتغل تلقائياً على كل push عبر GitHub Actions (`.github/workflows/test.yml`).

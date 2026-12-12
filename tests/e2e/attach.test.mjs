@@ -7,7 +7,12 @@ before(async () => { env = await startEnv(); });
 after(async () => { await env.close(); });
 
 // Reads the raw saved state, bypassing the dbGet wrapper.
-const rawState = (page) => page.evaluate(async () => { const db = await openDB(); return new Promise((ok) => { const q = db.transaction('state').objectStore('state').get('app'); q.onsuccess = () => ok(JSON.parse(JSON.stringify(q.result))); }); });
+// Rebuilds the saved state from the raw rows of AiWayData (no attachment hydration).
+const rawState = (page) => page.evaluate(async () => {
+  const db = await STORE.db();
+  const [chats, msgs] = await new Promise((ok) => { const tx = db.transaction(['chats', 'messages']); const a = tx.objectStore('chats').getAll(), b = tx.objectStore('messages').getAll(); tx.oncomplete = () => ok([a.result, b.result]); });
+  return JSON.parse(JSON.stringify({ chats: chats.map((c) => ({ ...c, msgs: msgs.filter((m) => m.chat_id === c.id).sort((x, y) => x.seq - y.seq).map((m) => m.data) })) }));
+});
 const flush = (page) => page.evaluate(async () => { await dbSet(S); });
 
 test('large attachments are stored once outside the state record and come back on reload', async () => {
@@ -46,6 +51,8 @@ test('an old state with inline attachments loads, then moves them out on save', 
     v.cur = 'old';
     const db = await openDB();
     await new Promise((ok) => { const t = db.transaction('state', 'readwrite'); t.objectStore('state').put(v, 'app'); t.oncomplete = ok; });
+    const nd = await STORE.db(); nd.close();
+    await new Promise((ok) => { const r = indexedDB.deleteDatabase('AiWayData'); r.onsuccess = r.onerror = r.onblocked = ok; });
   }, big);
   await page.reload();
   await page.waitForFunction(() => typeof S !== 'undefined' && S.chats?.some((c) => c.id === 'old'));

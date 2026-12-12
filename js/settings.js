@@ -111,22 +111,38 @@ function backupSafeState(state,includeSecrets=false){
  }
  return obj;
 }
-async function backupRestoreMemories(rows){
+/* Merges a backup into the current state: chats by id (the imported copy wins only when it has more messages or is newer),
+   providers and other settings only where missing here, so importing never wipes local work. */
+function backupMerge(cur,v){
+ const byId=new Map(cur.chats.map(c=>[c.id,c]));let added=0,updated=0;
+ for(const c of v.chats||[]){if(!c||typeof c!=='object'||!c.id||!Array.isArray(c.msgs))continue;const mine=byId.get(c.id);
+  if(!mine){cur.chats.push(c);byId.set(c.id,c);added++}
+  else if(c.msgs.length>mine.msgs.length||(c.msgs.length===mine.msgs.length&&(c.updated||0)>(mine.updated||0))){Object.assign(mine,c);updated++}}
+ const pIds=new Set(cur.providers.map(p=>p.id));for(const p of v.providers||[])if(p&&p.id&&!pIds.has(p.id))cur.providers.push(p);
+ for(const k of Object.keys(v))if(!(k in cur)||cur[k]==null)cur[k]=v[k];
+ return {added,updated}}
+async function backupRestoreMemories(rows,merge=false){
  if(!Array.isArray(rows)||rows.length>20000)throw Error('قائمة الذكريات غير صالحة');
  const safe=rows.map(m=>{if(!m||typeof m!=='object'||typeof m.text!=='string'||typeof m.id!=='string'||m.id.length>180||m.text.length>2000)throw Error('سجل ذاكرة غير صالح');return {id:m.id,text:m.text.slice(0,400),topic:String(m.topic||'').slice(0,70),kind:['preference','fact','episode','procedure'].includes(m.kind)?m.kind:'fact',explicit:!!m.explicit,created:Number(m.created)||Date.now(),updated:Number(m.updated)||Date.now(),used:Number(m.used)||0}});
- const db=await openDB();await new Promise((resolve,reject)=>{const tx=db.transaction('memories','readwrite'),st=tx.objectStore('memories');st.clear();safe.forEach(m=>st.put(m));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('فشل استرجاع الذكريات'))});
+ const db=await openDB();await new Promise((resolve,reject)=>{const tx=db.transaction('memories','readwrite'),st=tx.objectStore('memories');if(!merge)st.clear();safe.forEach(m=>st.put(m));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||Error('فشل استرجاع الذكريات'))});
 }
 function setA(){
  $('#ta').innerHTML=`<div class="note">تصدير المحادثات والإعدادات والذاكرة المحلية. لأمانك لا تشمل النسخة مفاتيح API افتراضيًا.</div>
  <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="backupSecrets"> تضمين مفاتيح API والبيانات السرية (غير مُوصى به)</label>
  <div class="row"><button class="btn" id="exportAll">تصدير كل البيانات</button><button class="btn" id="importAll">استيراد نسخة</button></div><input type="file" id="importFile" accept=".json,application/json" hidden>
- <div class="note">نسخ احتياطي JSON؛ يشمل الذكريات، لا يشمل ملفات مساحة العمل. احتفظ بنسختك في مكان آمن.</div>`;
+ <label style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="importReplace"> الاستيراد يستبدل كل البيانات الحالية (الافتراضي: دمج المحادثات حسب المعرّف)</label>
+ <div class="note">نسخ احتياطي JSON؛ يشمل الذكريات، لا يشمل ملفات مساحة العمل. احتفظ بنسختك في مكان آمن.</div>
+ <div id="rollbackBox" hidden><div class="note">التخزين اتحدّث لشكل جديد (كل محادثة ورسالة في سجل منفصل). النسخة القديمة لسه محفوظة على الجهاز لو احتجت ترجع لها؛ أي تغيير بعد التحديث هيضيع.</div><button class="btn" id="rollbackStore">استرجاع البيانات من قبل تحديث التخزين</button></div>`;
+ storeMigration().then(m=>{const b=$('#rollbackBox');if(b&&m&&m.from!=='none')b.hidden=false}).catch(()=>{});
+ $('#rollbackStore').onclick=async()=>{if(!confirm('هترجع المحادثات والإعدادات زي ما كانت قبل تحديث التخزين، وأي حاجة اتعملت بعده هتضيع. متأكد؟'))return;try{clearTimeout(saveTimer);await storeRollback();toast('تم الاسترجاع');setTimeout(()=>location.reload(),600)}catch(e){toast('فشل الاسترجاع: '+e.message)}};
  $('#exportAll').onclick=async()=>{try{const data={format:'aiway-backup',version:2,state:backupSafeState(S,$('#backupSecrets').checked),memories:await memAll()};const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),u=URL.createObjectURL(blob),x=document.createElement('a');x.href=u;x.download='aiway-backup-'+new Date().toISOString().slice(0,10)+'.json';x.click();setTimeout(()=>URL.revokeObjectURL(u),1000)}catch(e){toast('فشل التصدير: '+e.message)}};
  $('#importAll').onclick=()=>$('#importFile').click();
  $('#importFile').onchange=async e=>{try{const file=e.target.files?.[0];if(!file)return;if(file.size>60*1024*1024)throw Error('الملف كبير للغاية');const obj=JSON.parse(await file.text()),v=obj?.format==='aiway-backup'?obj.state:obj;
  if(!v||!Array.isArray(v.chats)||!Array.isArray(v.providers))throw Error('ملف غير صالح');
- if(obj?.format==='aiway-backup'&&obj.version>=2)await backupRestoreMemories(obj.memories||[]);
- S=Object.assign(DEFAULT_STATE(),v);await dbSet(S);toast('تم الاستيراد');location.reload()
+ if(obj?.format==='aiway-backup'&&obj.version>=2)await backupRestoreMemories(obj.memories||[],!$('#importReplace').checked);
+ const replace=$('#importReplace').checked;let msg='تم الاستيراد';
+ if(replace)S=Object.assign(DEFAULT_STATE(),v);else{const r=backupMerge(S,v);msg=`تم الدمج: ${r.added} محادثة جديدة، ${r.updated} اتحدّثت`}
+ clearTimeout(saveTimer);STORE.frozen=false;await dbSet(S);await STORE.queue;if(STORE.lastError)throw STORE.lastError;toast(msg);setTimeout(()=>location.reload(),600)
  }catch(err){toast('فشل الاستيراد: '+err.message)}finally{e.target.value=''}};
 }
 function syncGo(){const g=$('#go');if(g)g.classList.toggle('ready',!!($('#in').value.trim()||pend.length))}

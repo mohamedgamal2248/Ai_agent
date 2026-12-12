@@ -15,8 +15,20 @@ function logDiag(type,msg,data){
   S.diagnostics=S.diagnostics.slice(0,100);save();
 }
 /* ---------- markdown ---------- */
-function inl(s){s=esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/__([^_]+)__/g,'<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');return s.replace(/\*/g,'')}
-function md(src){
+function inl(s){s=esc(s).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/!\[([^\]]*)\]\((https?:[^)\s]+)\)/g,(_,alt,u)=>remoteImg(u,alt)).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/__([^_]+)__/g,'<b>$1</b>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');return s.replace(/\*/g,'')}
+/* Remote images in model output are not fetched until the user asks: loading one tells that server your IP and when you read the chat. */
+function remoteImg(u,alt){let host='';try{host=new URL(u.replace(/&amp;/g,'&')).host}catch{return alt}
+ return '<span class="rimg" data-src="'+u+'" data-alt="'+alt+'"><button type="button" data-act="loadimg"><span>عرض صورة من '+esc(host)+'</span></button></span>'}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act=loadimg]');if(!b)return;const w=b.parentElement,src=w.dataset.src;if(!/^https?:/i.test(src))return;
+ const im=document.createElement('img');im.src=src;im.alt=w.dataset.alt||'';im.referrerPolicy='no-referrer';im.loading='lazy';im.onerror=()=>{w.textContent='تعذّر تحميل الصورة'};w.replaceChildren(im)});
+/* Second line of defence: md() escapes its input, and the result also goes through DOMPurify with remote images removed. */
+const PURIFY_CFG={ADD_ATTR:['target'],FORBID_TAGS:['style','form','input','textarea','select','iframe','object','embed','svg','math'],FORBID_ATTR:['style','srcset']};
+if(window.DOMPurify){DOMPurify.addHook('afterSanitizeAttributes',n=>{
+ if(n.tagName==='IMG'){const src=n.getAttribute('src')||'';if(!/^(data:image\/|blob:)/i.test(src))n.remove()}
+ if(n.tagName==='A'){const h=n.getAttribute('href')||'';if(!/^(https?:|mailto:|#)/i.test(h))n.removeAttribute('href');n.setAttribute('rel','noopener noreferrer')}})}
+function sanitizeHTML(h){return window.DOMPurify?DOMPurify.sanitize(h,PURIFY_CFG):h}
+function md(src){return sanitizeHTML(mdRaw(src))}
+function mdRaw(src){
   const L=(src||'').split('\n'),o=[];let i=0;const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(x=>inl(x.trim()));
   while(i<L.length){const l=L[i];
 if(/^\s*```/.test(l)){let info=l.trim().slice(3).trim().split(/\s+/),lang=(info[0]||'').toLowerCase(),fn=info.slice(1).join(' ').replace(/^(title|file)=/,'').replace(/^["']|["']$/g,''),b=[];if(lang.includes(':')){const q=lang.split(':');lang=q[0];fn=fn||q.slice(1).join(':')}i++;while(i<L.length&&!/^\s*```/.test(L[i]))b.push(L[i++]);i++;o.push(codeBlock(lang,fn,b.join('\n')));continue}

@@ -262,3 +262,5 @@
 .ivs img{max-width:100%;max-height:calc(100vh - 80px);object-fit:contain;border-radius:10px;cursor:zoom-in;animation:ivImg .35s var(--ease)}@keyframes ivImg{from{transform:scale(.96);opacity:0}}
 .imgview.zoom .ivs{align-items:flex-start;justify-content:flex-start}.imgview.zoom .ivs img{max-width:none;max-height:none;cursor:zoom-out;border-radius:0}
 @media (prefers-reduced-motion:reduce){.imgph>div,.imgph figcaption .i{animation:none}.gimg .gimg-f img{transition:none}}
+
+.rimg{display:inline-block;margin:4px 0}.rimg button{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px dashed var(--line,#ccc);border-radius:10px;background:var(--soft,transparent);color:inherit;font:inherit;font-size:.9em;cursor:pointer}.rimg img{max-width:100%;border-radius:10px;display:block}
