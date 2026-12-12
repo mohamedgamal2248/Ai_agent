@@ -1,5 +1,5 @@
 /* ===== Images: Meta Muse Image generation, a live "painting" placeholder, image cards with Open / Download, and a viewer ===== */
-const MUSE_IMG_MODEL='muse-image-1.0',MUSE_IMG_PRICE=.01;
+const MUSE_IMG_MODEL='muse-image-1.0',MUSE_IMG_PRICE=PRICING.museImagePerImage;
 const RATIO_SIZE={'1:1':'1024x1024','16:9':'1792x1024','9:16':'1024x1792','4:3':'1536x1152','3:4':'1152x1536'};
 const slugName=t=>String(t||'image').normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-+|-+$/g,'').slice(0,40)||'image';
 

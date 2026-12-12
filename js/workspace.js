@@ -228,12 +228,7 @@ async function verifyPending(V){
 /* ===== USD cost accounting and user-configurable agent budget ===== */
 // Prices are editable USD / million tokens. Third-party routing fees, image/search charges,
 // long-context tiers and external tools may differ: do not present estimates as invoices.
-const COST_PRICES={
- 'gpt-5.5':[5,30,.5], 'gpt-5.4':[2.5,15,.25], 'gpt-5.4-mini':[.75,4.5,.075],
- 'gpt-5.2':[1.75,14,.175], 'gemini-2.5-pro':[1.25,10,.125],
- 'gemini-2.5-flash':[.30,2.5,.03], 'gemini-2.5-flash-lite':[.10,.40,.01],
- 'claude-opus-5-5':[4,20,.2], 'claude-sonnet-5-5':[2,10,.1]
-};
+const COST_PRICES={...PRICING.tokens};
 function costCfg(){return S.cost||(S.cost={enabled:false,limit:0,scope:'chat',prices:{}})}
 function costKey(provider,model){return String(provider?.url||'').replace(/\/+$/,'').toLowerCase()+'|'+String(model||provider?.model||'').toLowerCase()}
 function costPrice(provider,model){const key=costKey(provider,model),custom=costCfg().prices?.[key];if(custom&&[custom.input,custom.output].every(x=>Number.isFinite(+x)&&+x>=0))return {input:+custom.input,output:+custom.output,cached:+(custom.cached??custom.input),source:'custom'};

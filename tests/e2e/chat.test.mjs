@@ -23,3 +23,16 @@ test('plain message streams an answer and records usage', async () => {
   assert.deepEqual(page.errors, []);
   await page.close();
 });
+
+test('cost estimates come from js/prices.js', async () => {
+  const page = await env.page();
+  const r = await page.evaluate(() => {
+    const p = { url: 'https://api.openai.com/v1', model: 'gpt-5.4' };
+    const est = costEstimate({ in: 1_000_000, out: 1_000_000, cr: 0 }, p, 'gpt-5.4');
+    return { est, spark: costPrice({ url: '/api/meta/v1' }, 'muse-spark-1.3'), same: COST_PRICES['gpt-5.4'] === PRICING.tokens['gpt-5.4'] };
+  });
+  assert.equal(r.est, 17.5);
+  assert.deepEqual([r.spark.input, r.spark.output], [1.25, 4.25]);
+  assert.ok(r.same);
+  await page.close();
+});

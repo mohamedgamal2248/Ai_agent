@@ -241,21 +241,14 @@ Object.assign(PA_KEYS,{chat_search:/افتكر|قلتلك|قولتلك|قلت ل
 PA_IDS.add('chat_search');PA_IDS.add('skill_file');PA_IDS.add('skill_create');
 {const _mk=mkRec;mkRec=function(n,a,ok,out){const r=_mk(n,a,ok,out);if(n==='chat_search')r.p=String(a.query||'');else if(n==='skill_file')r.p=String(a.path||'');else if(n==='skill_create')r.p=String(a.name||'');return r}}
 
-/* ---------- Muse prices (USD / 1M tokens: input, output, cached input) ----------
-   Per dev.meta.ai pricing as reported in Dec 2026. Editable per model in Settings → cost. Web search grounding is billed
-   separately at $2.50 per 1,000 queries. Muse Ember bills the whole request at 3x when input exceeds 200K tokens. */
-Object.assign(COST_PRICES,{
- 'muse-wonder-1.0':[4,20,.2],'muse-wonder':[4,20,.2],
- 'muse-spark-1.3':[1.25,4.25,.15],'muse-spark-1.2':[1.25,4.25,.15],'muse-spark-1.1':[1.25,4.25,.15],'muse-spark':[1.25,4.25,.15],
- 'muse-spark-1.3-contributor':[.1,.2,.002],
- 'muse-ember-1.0':[.1,.5,.004],'muse-ember':[.1,.5,.004],'muse-ember-1.1':[.1,.5,.004]});
-const META_SEARCH_PER_QUERY=.0025,EMBER11_FREE_UNTIL=Date.parse('2026-12-16T07:59:59Z');
+/* ---------- Muse prices: see js/prices.js ---------- */
+const META_SEARCH_PER_QUERY=PRICING.metaSearchPerQuery,EMBER11_FREE_UNTIL=Date.parse(PRICING.free.find(f=>f.model==='muse-ember-1.1')?.until||0);
 {const _cp=costPrice;costPrice=function(p,model){const m=String(model||p?.model||'').toLowerCase().split('/').pop();
-  if(/^muse-ember-1\.1$/.test(m)&&Date.now()<EMBER11_FREE_UNTIL&&isMeta(p?.url))return{input:0,output:0,cached:0,source:'reference (مجاني حتى 15 ديسمبر)'};
+  const fr=pricingFree(m,isMeta(p?.url));if(fr)return{input:0,output:0,cached:0,source:'reference ('+fr.label+')'};
   if(/contributor/.test(m)&&!COST_PRICES[m]&&/muse-spark/.test(m))return{input:.1,output:.2,cached:.002,source:'reference'};
   return _cp(p,model)}}
 {const _ce=costEstimate;costEstimate=function(rec,p,model){const v=_ce(rec,p,model),m=String(model||p?.model||'').toLowerCase();
-  return v!=null&&/muse-ember/.test(m)&&isMeta(p?.url)&&(rec?.in||0)>200000?v*3:v}}
+  const L=PRICING.emberLongContext;return v!=null&&/muse-ember/.test(m)&&isMeta(p?.url)&&(rec?.in||0)>L.over?v*L.times:v}}
 
 /* ---------- Meta built-in web search (Responses API, server-side web_search tool) ---------- */
 const metaProv=()=>S.providers.find(p=>isMeta(p.url)&&p.key);

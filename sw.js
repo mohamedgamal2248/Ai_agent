@@ -1,6 +1,6 @@
 /* AiWay service worker: offline app shell (network-first, so updates arrive immediately) + notification clicks.
    API calls and other sites are never cached. */
-const V='aiway-v5',SHELL=['/','/index.html','/manifest.webmanifest','/icons/icon-192.png',"/css/base.css","/css/layout.css","/css/agent.css","/css/features.css","/js/config.js","/js/memory.js","/js/ui.js","/js/search.js","/js/llm.js","/js/workspace.js","/js/review.js","/js/files-ui.js","/js/agents.js","/js/mcp.js","/js/settings.js","/js/voice.js","/js/economy.js","/js/cloud-sandbox.js","/js/personal.js","/js/extras.js",'/js/plus.js','/js/ask.js','/js/image.js','/js/app.js'];
+const V='aiway-v6',SHELL=['/','/index.html','/manifest.webmanifest','/icons/icon-192.png',"/css/base.css","/css/layout.css","/css/agent.css","/css/features.css","/js/prices.js","/js/config.js","/js/memory.js","/js/ui.js","/js/search.js","/js/llm.js","/js/workspace.js","/js/review.js","/js/files-ui.js","/js/agents.js","/js/mcp.js","/js/settings.js","/js/voice.js","/js/economy.js","/js/cloud-sandbox.js","/js/personal.js","/js/extras.js",'/js/plus.js','/js/ask.js','/js/image.js','/js/app.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll([...new Set(SHELL)]).catch(()=>{})).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url);
