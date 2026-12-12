@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import '../../core/caps.js';
+import '../../core/context.js';
 import '../../core/provider.js';
 import '../../core/registry.js';
 import '../../core/run.js';
@@ -152,4 +153,63 @@ test('abort stops the loop', async () => {
 test('tools that share a runtime never run in parallel', () => {
   for (const n of ['sub_agent', 'python', 'run_code']) assert.equal(C.isParallelSafe(n), false, n);
   for (const n of ['web_search', 'open_page', 'read_file', 'memory_search']) assert.equal(C.isParallelSafe(n), true, n);
+});
+
+test('context: history is trimmed to the model window, recent turns kept, digest saved', () => {
+  const big = 'نص طويل '.repeat(400);
+  const ms = Array.from({ length: 60 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: (i % 2 ? 'تم ' : 'طلب ' + i + ' ') + big }));
+  const limit = 20000;
+  const r = C.trimHistory(ms, limit, {});
+  assert.ok(r.state && r.state.cut > 0, 'compaction happened');
+  assert.match(r.messages[0].content, /^\[AutoCompact/);
+  assert.deepEqual(r.messages.slice(-12), ms.slice(-12), 'last 12 messages kept whole');
+  assert.equal(r.messages.length, 13, 'these 12 are bigger than the window, so only the digest + 12 remain');
+  const roomy = C.trimHistory(ms, 60000, {});
+  assert.ok(roomy.messages.slice(1).reduce((n, m) => n + C.messageTokens(m), 0) <= 60000 * 0.57 + 2100, 'trimmed down to about 57%');
+  const again = C.trimHistory(ms, limit, r.state);
+  assert.equal(again.state, null, 'nothing new to compact on the next turn');
+  assert.equal(again.messages[0].content, r.state.compactSummary);
+  assert.equal(C.trimHistory(ms.slice(0, 4), limit, {}).messages.length, 4, 'small chats untouched');
+});
+
+test('context: compactActive never splits a tool call from its result', () => {
+  const big = 'x'.repeat(6000);
+  const ms = [{ role: 'system', content: 's' }, { role: 'user', content: 'q' }];
+  for (let i = 0; i < 20; i++) ms.push({ role: 'assistant', content: '', tool_calls: [{ id: 'c' + i, function: { name: 'web_search', arguments: '{}' } }] }, { role: 'tool', tool_call_id: 'c' + i, name: 'web_search', content: big });
+  const saved = C.compactActive(ms, 20000);
+  assert.ok(saved > 0);
+  ms.forEach((m, i) => { if (m.role === 'tool') assert.ok(ms.slice(0, i).some((x) => x.tool_calls?.some((c) => c.id === m.tool_call_id)), 'orphan tool result at ' + i); });
+});
+
+test('context: old tool results shrink, the newest stay', () => {
+  const ms = Array.from({ length: 10 }, (_, i) => ({ role: 'tool', name: i === 0 ? 'todo_write' : 'web_search', tool_call_id: 't' + i, content: 'y'.repeat(10000) }));
+  const saved = C.shrinkToolResults(ms, 50000, { skip: (n) => n === 'todo_write' });
+  assert.ok(saved > 0);
+  assert.equal(ms[0].content.length, 10000, 'protected tool kept');
+  assert.match(ms[1].content, /مُسحت/);
+  assert.equal(ms[9].content.length, 10000, 'newest kept');
+});
+
+test('loop hooks: the page can draw every step and override tool calls', async () => {
+  await script([{ tools: [{ name: 'web_search', args: { query: 'q' } }] }, { text: 'خلاص' }]);
+  const seen = [];
+  const run = new C.Run();
+  const res = await C.runLoop(run, {
+    messages: [{ role: 'system', content: 'old' }, { role: 'user', content: 'x' }],
+    tools: { schemas: () => [{ type: 'function', function: { name: 'web_search' } }] },
+    callModel: (ms, o) => { seen.push('model:' + o.step); return C.chat(P(), ms, o); },
+    hooks: {
+      beforeStep: (ms) => { ms[0].content = 'fresh'; seen.push('before'); },
+      afterModel: (m) => seen.push('after:' + (m.tool_calls ? 'tools' : 'text')),
+      runTool: async (tc) => { seen.push('run:' + tc.function.name); return { results: [] }; },
+      afterTool: ({ tc, ok }) => { seen.push('tool:' + ok); return { name: 'بحث', path: 'q-label' }; },
+      afterRound: () => seen.push('round'),
+    },
+  });
+  assert.equal(res.content, 'خلاص');
+  assert.deepEqual(seen, ['before', 'model:1', 'after:tools', 'run:web_search', 'tool:true', 'round', 'before', 'model:2', 'after:text']);
+  const ev = run.events.find((e) => e.type === 'tool');
+  assert.deepEqual([ev.name, ev.path], ['بحث', 'q-label']);
+  const log = await mockLog();
+  assert.equal(log[0].body.messages[0].content, 'fresh');
 });

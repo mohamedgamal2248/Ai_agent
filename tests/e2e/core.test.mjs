@@ -69,6 +69,18 @@ test('a normal reply is saved as a finished run', async () => {
   await sendMsg(page, 'هاي');
   const a = await lastAssistant(page);
   assert.equal(a.run.status, 'done');
-  assert.deepEqual(a.run.events.map((e) => e.type), ['model', 'end']);
+  assert.deepEqual(a.run.events.map((e) => e.type), ['start', 'model', 'end'], 'chat mode goes through core/loop.js (only it emits start)');
+  await page.close();
+});
+
+test('there is one loop: even a saved "code" mode goes through core', async () => {
+  const page = await env.page();
+  await page.evaluate(() => { S.mode = 'code'; save(); });
+  await env.script([{ text: 'تمام' }]);
+  await sendMsg(page, 'اشرح let و const');
+  const a = await lastAssistant(page);
+  assert.equal(a.run.status, 'done');
+  assert.equal(a.run.events[0].type, 'start');
+  await page.evaluate(() => { S.mode = 'chat'; save(); });
   await page.close();
 });

@@ -2,15 +2,22 @@
    and by the server runner later (phase 5). The page's loop in js/llm.js shares its pieces (adapter, registry,
    Run, budgets, final summary) and keeps its extra screen work and code-mode gates.
 
-   runLoop(run, {messages, model, tools, callModel, onText})
-     callModel(messages, {tools, signal, onText}) → {content, tool_calls?, usage?}
-     tools: a ToolRegistry; tools whose effect is 'read' run in parallel when the model asks for several at once.
+   runLoop(run, {messages, tools, callModel, onText, toolFilter, hooks})
+     callModel(messages, {tools, signal, onText, step}) → {content, tool_calls?, usage?}
+     tools: a ToolRegistry (or any {schemas(filter), call(name, args, {signal})}); tools whose effect is 'read'
+            run in parallel when the model asks for several at once.
+     hooks (all optional; this is how the page draws the run without the loop knowing about the page):
+       beforeStep(messages, run)              refresh the system prompt, trim context
+       afterModel(message, run)               after each model reply
+       runTool(toolCall, {signal}) → result   replaces tools.call (the page adds approvals and rules)
+       afterTool({tc, args, ok, out, index}, run)   before the result goes back to the model; may return {name, path}
+       afterRound(message, run)               after all tools of one reply ran
    Returns {content, status: 'done'|'stopped'|'aborted'|'failed', stopReason}. */
 (function (G) {
   const C = G.AiCore || (G.AiCore = {});
   const argsOf = (tc) => { try { return JSON.parse(tc.function.arguments || '{}'); } catch { return null; } };
 
-  C.runLoop = async function runLoop(run, { messages, tools, callModel, onText = () => {}, toolFilter = () => true }) {
+  C.runLoop = async function runLoop(run, { messages, tools, callModel, onText = () => {}, toolFilter = () => true, hooks = {} }) {
     const schemas = () => (tools ? tools.schemas((t) => toolFilter(t.name)) : []);
     run.emit('start', { budget: run.budget });
     try {
@@ -19,8 +26,10 @@
         if (why) return await finalSummary(run, messages, callModel, why, onText);
         if (run.signal?.aborted) throw Object.assign(Error('Aborted'), { name: 'AbortError' });
         run.steps++;
-        const m = await callModel(messages, { tools: schemas(), signal: run.signal, onText });
+        await hooks.beforeStep?.(messages, run);
+        const m = await callModel(messages, { tools: schemas(), signal: run.signal, onText, step: run.steps });
         run.addUsage(m.usage); run.emit('model', { step: run.steps, usage: m.usage || null, calls: (m.tool_calls || []).length });
+        await hooks.afterModel?.(m, run);
         if (!m.tool_calls?.length) {
           const content = String(m.content || '').trim() || 'لم يصل رد من النموذج.';
           run.finish('done'); return { content, status: 'done', stopReason: '' };
@@ -29,6 +38,7 @@
         const calls = m.tool_calls;
         const parallel = calls.length > 1 && calls.every((c) => C.isParallelSafe(c.function.name));
         const exec = (tc) => {
+          if (hooks.runTool) return hooks.runTool(tc, { signal: run.signal });
           const a = argsOf(tc);
           if (a === null) return Promise.reject(Error('arguments ليست JSON صالحاً'));
           if (!toolFilter(tc.function.name)) return Promise.reject(Error('أداة غير متاحة: ' + tc.function.name));
@@ -40,9 +50,11 @@
           try { if (pending) { const r = await pending[i]; if (r.e) throw r.e; out = r.v; } else out = await exec(tc); }
           catch (e) { if (e?.name === 'AbortError') throw e; ok = false; out = { error: e.message }; }
           const a = argsOf(tc) || {};
-          run.emit('tool', { name: tc.function.name, ok, path: a.path || a.query || a.url || '', error: ok ? '' : String(out.error).slice(0, 200) });
+          const label = await hooks.afterTool?.({ tc, args: a, ok, out, index: i }, run); // may return {name, path} for the saved step
+          run.emit('tool', { name: label?.name || tc.function.name, ok, path: label?.path ?? (a.path || a.query || a.url || ''), error: ok ? '' : String(out.error).slice(0, 200) });
           messages.push({ role: 'tool', tool_call_id: tc.id, name: tc.function.name, content: JSON.stringify(out) });
         }
+        await hooks.afterRound?.(m, run);
       }
     } catch (e) {
       if (e?.name === 'AbortError') { run.finish('aborted'); return { content: '', status: 'aborted', stopReason: 'اتوقف' }; }

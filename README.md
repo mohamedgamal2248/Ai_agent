@@ -152,7 +152,8 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
   - `provider.js`: adapter المزوّد وقراءة الـ stream.
   - `registry.js`: بيانات كل أداة (قراءة ولا كتابة، فين بتشتغل، المهلة).
   - `run.js`: كائن التشغيل والحدود والأحداث.
-  - `loop.js`: حلقة الـ agent الكاملة.
+  - `context.js`: قص السجل والملخص وتصغير نتائج الأدوات.
+  - `loop.js`: حلقة الـ agent الوحيدة؛ الصفحة بتستخدمها وبتضيف الرسم عن طريق hooks.
 - `tests/eval/core.mjs` بيشغّل مهام التقييم على حلقة الـ core، ومع `--compare` بيقارنها بتقرير حلقة الصفحة.
 
 ## التخزين
