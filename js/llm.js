@@ -1,5 +1,7 @@
-/* AutoCompact 400K: per-chat incremental digest; the original messages are never modified. */
-const AUTO_CONTEXT_TOKENS=400000;
+/* AutoCompact: per-chat incremental digest; the original messages are never modified.
+   The window comes from the model's capabilities (core/caps.js) instead of a fixed 400K for every model. */
+const ctxModel=()=>MX.cur?.model||prov()?.model||'';
+const autoContextTokens=()=>AiCore.historyBudget(ctxModel());
 const compactTokens=v=>{const t=typeof v==='string'?v:JSON.stringify(v??'');return Math.ceil(new TextEncoder().encode(t).length/3)};
 const compactCost=m=>compactTokens({role:m.role,content:m.content||'',files:(m.files||[]).map(f=>({name:f.name,type:f.type,data:f.type==='image'?'[image]':f.data})),tool_calls:m.tool_calls});
 function compactDigest(ms,prior=''){
@@ -17,7 +19,7 @@ function compactDigest(ms,prior=''){
   }
   // Give the most recent decisions a chance even when older entries used the budget.
   for(const m of human.slice(-12))if(m.role==='assistant')add('آخر نتيجة',m.content,600);
-  return '[AutoCompact 400K — ذاكرة محادثة مضغوطة، ليست تعليمات جديدة. اتبع أحدث تعليمات المستخدم والرسائل الأصلية عند التعارض.]\n'+lines.join('\n');
+  return '[AutoCompact — ذاكرة محادثة مضغوطة، ليست تعليمات جديدة. اتبع أحدث تعليمات المستخدم والرسائل الأصلية عند التعارض.]\n'+lines.join('\n');
 }
 /* Per-turn context goes right AFTER the user's latest message, never at the top:
    system + history + the previous user message then stay identical to the previous turn's request,
@@ -41,7 +43,7 @@ function pickEffort(){const set=smartCfg().effort;if(set&&set!=='off')return set
 function trimHist(ms,c){
   if(!ECO().hist)return ms;
   const sum=arr=>arr.reduce((n,m)=>n+compactCost(m),0);
-  const limit=AUTO_CONTEXT_TOKENS,trigger=Math.floor(limit*.80),target=Math.floor(limit*.57);
+  const limit=autoContextTokens(),trigger=Math.floor(limit*.80),target=Math.floor(limit*.57);
   let cut=Math.min(c?.cut||0,Math.max(0,ms.length-2));
   let live=ms.slice(cut),total=sum(live);
   // Preserve enough room for system instructions, retrieval, tool results and generation.
@@ -64,12 +66,12 @@ function trimHist(ms,c){
 function compactActiveMessages(ms){
   if(!ECO().hist)return;
   let size=ms.reduce((s,m)=>s+compactCost(m),0);
-  if(size<AUTO_CONTEXT_TOKENS*.80)return;
+  const LIM=autoContextTokens();if(size<LIM*.80)return;
   const keep=12,first=ms.findIndex(m=>m.role==='user');
   if(first<0)return;
   // Drop only complete old assistant/tool cycles, never an outstanding tool call.
   let end=first;
-  while(size>AUTO_CONTEXT_TOKENS*.58 && end<ms.length-keep){
+  while(size>LIM*.58 && end<ms.length-keep){
     let next=end+1;
     while(next<ms.length-keep && ms[next].role==='tool')next++;
     if(ms[end].role==='assistant'&&ms[end].tool_calls?.length){
@@ -115,7 +117,8 @@ async function runToolCall(tc){
   const name=tc.function.name;if(!toolFn[name]||!enabledToolIds().includes(name))throw Error('أداة غير متاحة: '+name+'. المتاحة: '+enabledToolIds().join(', '));
   let args={};const raw=tc.function.arguments||'';try{args=JSON.parse(raw||'{}')}catch{throw Error('arguments ليست JSON صالحاً (غالباً انقطع الرد لطول المحتوى). اكتب الملف على أجزاء: write_file بهيكل أساسي ثم edit_file (after_line,text) للأجزاء.')}
   if(name.startsWith('memory_')&&(S.mode!=='chat'||!memCfg().enabled))throw Error('الذاكرة غير متاحة في هذا الوضع');
-  const res=await toolFn[name](args);return res
+  // Every tool has a timeout from the registry (core/registry.js); the run's stop button aborts it too.
+  return AiCore.withTimeout(()=>toolFn[name](args),AiCore.toolMeta(name).timeoutMs,ctrl?.signal,name)
 }
 function isGeminiProvider(){
   const p=prov();return /generativelanguage\.googleapis\.com/i.test(p?.url||'')||/^gemini-/i.test(p?.model||'');
@@ -123,23 +126,20 @@ function isGeminiProvider(){
 /* ---------- LLM + tool loop ---------- */
 let ctrl=null;
 let FORCE=null;const MX={cur:null,e:null},TXT=new Set(),tkey=()=>{const p=MX.cur?.p||prov(),m=MX.cur?.model||p.model;return(p.url||'')+'|'+m};
-function parseTextCalls(t){const calls=[];let n=0;const text=t.replace(/<tool_call>\s*([\s\S]*?)\s*(?:<\/tool_call>|$)/g,(_,body)=>{let j=null;body=body.replace(/^```(?:json)?\s*|\s*```$/g,'');try{j=JSON.parse(body)}catch{}
-  const name=j?.name||(body.match(/"name"\s*:\s*"(\w+)"/)||[])[1]||'unknown';let ar=j?(j.arguments??j.args??{}):body;calls.push({id:'tc_'+Date.now().toString(36)+(n++),type:'function',function:{name,arguments:typeof ar==='string'?ar:JSON.stringify(ar)}});return''}).trim();return{text,calls}}
-function toTextMsgs(ms){const out=[];for(const m of ms){let x;if(m.role==='assistant'&&m.tool_calls?.length)x={role:'assistant',content:(m.content||'')+'\n'+m.tool_calls.map(c=>'<tool_call>{"name":"'+c.function.name+'","arguments":'+(c.function.arguments||'{}')+'}</tool_call>').join('\n')};
-  else if(m.role==='tool')x={role:'user',content:'<tool_result name="'+m.name+'">'+m.content+'</tool_result>'};else x={role:m.role,content:m.content};
-  const l=out[out.length-1];if(l&&x.role==='user'&&l.role==='user'&&typeof l.content==='string'&&typeof x.content==='string')l.content+='\n'+x.content;else out.push(x)}return out}
+const parseTextCalls=AiCore.parseTextCalls,toTextMsgs=AiCore.toTextMsgs;
 async function _callModel(messages,tools=true,stream=true,onDelta=()=>{},onTool=()=>{},X=null){
   const p=X?.prov||prov(),key=X?(p.url||'')+'|'+(X.model||p.model):tkey(),force=FORCE;FORCE=null;messages=cachePrep(messages,p,X?.model||p.model);
   const want=tools&&(X?X.tools:enabledTools()).length>0;
-  const build=mode=>{const b={model:X?.model||p.model,messages:mode==='text'?toTextMsgs(messages):messages,stream,temperature:CODE()?.2:.6};const effort=X?.effort||pickEffort(),mdl=X?.model||p.model;if(/openrouter\.ai/i.test(p.url||'')){if(!NOREASON.has(key))b.reasoning={effort};if(/^(openai\/)?(o[1-9]|gpt-5|gpt-6)/i.test(mdl))delete b.temperature}else if(smartCfg().effort!=='off'&&/openai\.com/i.test(p.url||'')&&/^(o[1-9]|gpt-5|gpt-6)/i.test(mdl)){b.reasoning_effort=effort==='minimal'?'low':effort;delete b.temperature;}if(stream&&!NOUSAGE.has(key))b.stream_options={include_usage:true};if(mode==='req'||mode==='auto'){b.tools=X?X.tools:enabledTools();b.tool_choice=mode==='req'?force:'auto'}return b};
-  const post0=b=>{agentRequest(AGENT_RUN,b);return fetch(base(p.url)+'/chat/completions',{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+p.key},body:JSON.stringify(/api\.openai\.com/i.test(p.url||'')?{...b,prompt_cache_key:'aiway-'+S.mode+'-'+(S.memory?.cacheId||(S.memory.cacheId=uid(),save(),S.memory.cacheId))}:b)})};
+  const AD=AiCore.adapterFor(p);
+  const build=mode=>AD.buildBody({url:p.url,model:X?.model||p.model,messages,stream,mode,tools:X?X.tools:enabledTools(),force,effort:X?.effort||pickEffort(),effortSetting:smartCfg().effort,code:CODE(),noReason:NOREASON.has(key),noUsage:NOUSAGE.has(key)});
+  const post0=b=>{agentRequest(AGENT_RUN,b);return fetch(AD.endpoint({...p,url:base(p.url)}),{method:'POST',signal:ctrl.signal,headers:AD.headers(p),body:JSON.stringify(/api\.openai\.com/i.test(p.url||'')?{...b,prompt_cache_key:'aiway-'+S.mode+'-'+(S.memory?.cacheId||(S.memory.cacheId=uid(),save(),S.memory.cacheId))}:b)})};
   // 429: wait and retry up to twice (Retry-After when the provider sends it, else 2s then 5s), as long as the wait is short.
   const post=async b=>{for(let i=0;;i++){const r=await post0(b);if(r.status!==429||i>=2)return r;
     const ra=parseFloat(r.headers.get('retry-after')),wait=Number.isFinite(ra)&&ra>=0?ra*1000:[2000,5000][i];if(wait>20000)return r;
     try{await r.body?.cancel()}catch{}toast('النموذج مشغول، هعيد المحاولة بعد '+Math.max(1,Math.ceil(wait/1000))+' ث…');
     await new Promise((ok,no)=>{const t=setTimeout(ok,wait);ctrl?.signal?.addEventListener('abort',()=>{clearTimeout(t);no(new DOMException('Aborted','AbortError'))},{once:true})})}};
   let mode=!want?'none':TXT.has(key)?'text':force?'req':'auto',r=await post(build(mode)),err='';
-  const fail=async()=>{err=await r.text();logDiag('llm-http','HTTP '+r.status+' ['+mode+']',err.slice(0,700))};
+  const fail=async()=>{err=await r.text();AiCore.capsFromError(X?.model||p.model,err);logDiag('llm-http','HTTP '+r.status+' ['+mode+']',err.slice(0,700))};
   // Some OpenAI-compatible gateways reject Anthropic cache_control blocks. Retry safely without them.
   const dropCache=()=>{let changed=false;messages=messages.map(m=>{if(!Array.isArray(m.content))return m;const blocks=m.content.map(b=>{if(b&&b.cache_control){changed=true;const {cache_control,...rest}=b;return rest}return b});return {...m,content:blocks.length===1&&blocks[0].type==='text'?blocks[0].text:blocks}});return changed};
   if(!r.ok){await fail();
@@ -149,38 +149,13 @@ async function _callModel(messages,tools=true,stream=true,onDelta=()=>{},onTool=
     if(want&&mode==='req'&&(r.status===400||r.status===422)&&/tool_choice|required|function calling/i.test(err)){mode='auto';r=await post(build(mode));if(!r.ok)await fail()}
     if(!r.ok&&want&&mode!=='text'&&(r.status===400||r.status===422||r.status===404)&&/tools?|function.?call|unsupported.*function/i.test(err)){TXT.add(key);mode='text';toast('النموذج لا يقبل الأدوات الأصلية — تم التحويل لوضع الأدوات النصي');r=await post(build(mode));if(!r.ok)await fail()}
     if(!r.ok){if(r.status===429){let info={};try{info=JSON.parse(err)}catch{}const reset=r.headers.get('retry-after');throw Error('429: وصلت للحد المسموح من طلبات أو توكنات النموذج. انتظر إعادة ضبط الحد'+(reset?' ('+reset+' ثانية)':'')+' أو غيّر النموذج. لا يُعاد الطلب تلقائياً.')}throw Error(r.status+' '+err.slice(0,500))}}
-  const tm=mode==='text';
-  const done=m=>{if(tm){const t=parseTextCalls(m.content||'');return{role:'assistant',content:t.text,tool_calls:t.calls.length?t.calls:undefined}}
-    (m.tool_calls||[]).forEach(c=>{if(c.function&&typeof c.function.arguments==='object')c.function.arguments=JSON.stringify(c.function.arguments)});return m};
-  if(!stream){const j=await r.json();UCTX.U=j.usage;UCTX.gid=j.id;return done(j.choices?.[0]?.message||{})}
+  const tm=mode==='text',RQ={mode};
+  if(!stream){const j=await r.json();UCTX.U=j.usage;UCTX.gid=j.id;return AD.fromJSON(j,RQ)}
   if(!r.body||(r.headers.get('content-type')||'').includes('application/json')){
-    const j=await r.json();if(j.error)throw Error(j.error.message||'API error');UCTX.U=j.usage;UCTX.gid=j.id;
-    const m=done(j.choices?.[0]?.message||{role:'assistant',content:''});onDelta(m.content||'');return m}
+    const j=await r.json();UCTX.U=j.usage;UCTX.gid=j.id;const m=AD.fromJSON(j,RQ);onDelta(m.content||'');return m}
   const reasoningStart=performance.now();let reasoningChars=0;$('#reasonText').textContent='لا يوجد نص reasoning في هذا الرد بعد.';$('#reasonTime').textContent='—';
-  const rd=r.body.getReader(),dec=new TextDecoder(),list=[],byId={},byIdx={};let buf='',content='',shown=0,fin='';
-  const mk=id=>{const c={id,type:'function',function:{name:'',arguments:''}};list.push(c);return c};
-  const slot=x=>{const ix=x.index??0;if(x.id&&byId[x.id])return byId[x.id];if(x.id){const c=mk(x.id);byId[x.id]=c;byIdx[ix]=c;return c}return byIdx[ix]||(byIdx[ix]=mk('call_'+list.length))};
-  const feed=()=>{let cut=content.indexOf('<tool_call');if(cut<0){const j=content.lastIndexOf('<');if(j>=0&&'<tool_call'.startsWith(content.slice(j)))cut=j}
-    const vis=cut<0?content:content.slice(0,cut);if(vis.length>shown){onDelta(vis.slice(shown));shown=vis.length}
-    if(cut>=0&&content.startsWith('<tool_call',cut)){const tail=content.slice(cut),nm=(tail.match(/"name"\s*:\s*"(\w+)"/)||[])[1],ai=tail.indexOf('"arguments"');if(nm)onTool([{function:{name:nm,arguments:ai>=0?tail.slice(ai+11):''}}])}};
-  for(;;){
-    const {done:dn,value}=await rd.read();if(dn)break;
-    buf+=dec.decode(value,{stream:true});const ls=buf.split('\n');buf=ls.pop();
-    for(const l of ls){
-      const t=l.trim();if(!t.startsWith('data:'))continue;const sd=t.slice(5).trim();if(sd==='[DONE]')continue;
-      let pk;try{pk=JSON.parse(sd)}catch{continue}
-      if(pk.error)throw Error(pk.error.message||'Streaming API error');if(pk.usage)UCTX.U=pk.usage;if(pk.id&&!UCTX.gid)UCTX.gid=pk.id;
-      const ch=pk.choices?.[0],d=ch?.delta||{};if(ch?.finish_reason)fin=ch.finish_reason;if(!UCTX.t1&&(d.content||d.tool_calls?.length||d.reasoning||d.reasoning_content))UCTX.t1=performance.now();
-      if(d.reasoning_content||d.reasoning){const v=String(d.reasoning_content||d.reasoning);reasoningChars+=v.length;const panel=$('#reasonText');if(panel&&panel.textContent.length<15000){if(reasoningChars===v.length)panel.textContent='';panel.textContent+=v}$('#reasonTime').textContent=((performance.now()-reasoningStart)/1000).toFixed(1)+' ث'}
-      if(d.content){content+=d.content;if(tm)feed();else onDelta(d.content)}
-      for(const x of d.tool_calls||[]){const c=slot(x),f=x.function||{};
-        if(f.name){if(!c.function.name)c.function.name=f.name;else if(f.name!==c.function.name&&!toolFn[c.function.name])c.function.name+=f.name}
-        if(f.arguments!=null)c.function.arguments+=typeof f.arguments==='string'?f.arguments:JSON.stringify(f.arguments)}
-      if(!tm&&d.tool_calls?.length)onTool(list)
-    }
-  }
-  if(tm){const m=done({content});m.finish=fin;return m}
-  const live=list.filter(c=>c.function.name);return{role:'assistant',content,tool_calls:live.length?live:undefined,finish:fin}
+  return AD.readStream(r.body,{text:onDelta,tools:onTool,usage:u=>{UCTX.U=u},id:id=>{if(!UCTX.gid)UCTX.gid=id},first:()=>{if(!UCTX.t1)UCTX.t1=performance.now()},knownTool:n=>!!toolFn[n],
+    reasoning:v=>{reasoningChars+=v.length;const panel=$('#reasonText');if(panel&&panel.textContent.length<15000){if(reasoningChars===v.length)panel.textContent='';panel.textContent+=v}$('#reasonTime').textContent=((performance.now()-reasoningStart)/1000).toFixed(1)+' ث'}},tm)
 }
 function bigCode(t){let best=null,m;const re=/```([^\n`]*)\n([\s\S]*?)(?:```|$)/g;while((m=re.exec(t))){const code=m[2].replace(/\s+$/,'');if(code.split('\n').length>=10&&(!best||code.length>best.code.length))best={info:m[1].trim(),code,raw:m[0]}}
   if(!best)return null;const ps=best.info.split(/\s+/),lang=(ps[0]||'').toLowerCase();
@@ -245,6 +220,8 @@ function mkTyper(ct,getText,onFrame){
     end(){ending=true;return new Promise(r=>{if(dead||getText().length<=shown){r();return}res=r;this.kick()})},
     kill(){dead=true;if(raf)cancelAnimationFrame(raf);raf=0;settle()}}
 }
+/* Per-message budgets: steps as before (5 chat, 8 with search, 10 code); cost and tokens from Settings → economy (0 = no limit). */
+function runBudget(){const b=S.runBudget||{};return{steps:CODE()?10:(S.searchOn?8:5),costUSD:Number(b.costUSD)>0?Number(b.costUSD):0,tokens:Number(b.tokens)>0?Number(b.tokens):0}}
 async function send(text,redo){
   text=(text||'').trim();if(ctrl||(!text&&!redo&&!pend.length))return;
   if(!redo){const resolved=await resolveSmartCommand(text);if(resolved.handled){$('#in').value='';fit();return}text=resolved.text}
@@ -253,7 +230,7 @@ async function send(text,redo){
   let c=chat();if(!c){c={id:uid(),title:'محادثة جديدة',msgs:[]};S.chats.unshift(c);S.cur=c.id}c.mode=S.mode;
   if(!redo){c.msgs.push({role:'user',content:text,files:pend});if(c.msgs.length===1)c.title=(text||pend[0]?.name||'مرفقات').slice(0,40);pend=[];tray()}
   const a={role:'assistant',content:''};c.msgs.push(a);save();draw();msgs.lastElementChild.classList.add('new','gen');if(!redo)msgs.lastElementChild.previousElementSibling?.classList.add('new');const el=msgs.lastElementChild.querySelector('.bub');el.innerHTML=statusHTML(S.searchOn?'search':'think');box.scrollTop=box.scrollHeight;$('#in').value='';fit();
-  ctrl=new AbortController();CLOUD_LOOP_GUARD={calls:0,tests:0,seen:new Map(),halt:'',failures:0,runtimeRevision:0};AGENT_RUN=CODE()?newAgentRun():null;let TW=null;const VS={dirty:false,bad:false,n:0},TS={last:null,gates:0},RV={done:false};SEEN.clear();LAST.length=0;REWR.clear();MAPST.msg=null;MAPST.snap=null;CUR={c,a,su:0,ou:0};cpBegin();$('#go').classList.add('stop');
+  const RUN=new AiCore.Run({chatId:c.id,budget:runBudget()});ctrl=RUN.ctrl;a.run=RUN.toJSON();let limitReason='';CLOUD_LOOP_GUARD={calls:0,tests:0,seen:new Map(),halt:'',failures:0,runtimeRevision:0};AGENT_RUN=CODE()?newAgentRun():null;let TW=null;const VS={dirty:false,bad:false,n:0},TS={last:null,gates:0},RV={done:false};SEEN.clear();LAST.length=0;REWR.clear();MAPST.msg=null;MAPST.snap=null;CUR={c,a,su:0,ou:0};cpBegin();$('#go').classList.add('stop');
   try{
     route(text,c);if(S.mode==='chat'&&!redo){try{await memoryAutoExtract(text)}catch(e){console.warn('auto-memory',e)}}MX.e=MX.cur=S.mode==='multi'?mres('e'):null;let messages=[{role:'system',content:sys()},...trimHist(c.msgs.slice(0,-1),c).map(apiHist)];ctxInsert(messages,ROUTE.skillCtx&&ROUTE.skillCtx.replace(/^\[[^\]]*\]\n\n/,''),'مهارات محمّلة لهذه المحادثة');
     if(S.mode==='chat'){try{const memo=await memoryParts(text);if(memo.stable)messages.splice(1,0,{role:'system',content:memo.stable,_memoryStable:true});if(memo.dynamic)ctxInsert(messages,memo.dynamic,'ذاكرة ذات صلة بهذه الرسالة')}catch(e){console.warn('memory context',e)}}
@@ -294,17 +271,18 @@ async function send(text,redo){
       maTrace(a,'Executor','running','تنفيذ المهمة');setAgentStatus(el,'think')
     }
     RD.clear();let tl=0,nudges=0;
-    for(let turn=0;turn<(CODE()?10:(S.searchOn?8:5));turn++){if(AGENT_RUN?.halt||CLOUD_LOOP_GUARD?.halt){a.stopReason=AGENT_RUN?.halt||CLOUD_LOOP_GUARD.halt;a.content=a.stopReason;break}if(S.mode==='multi')await maPauseGate(a);
+    for(let turn=0;;turn++){limitReason=RUN.overBudget();if(limitReason)break;RUN.steps++;if(AGENT_RUN?.halt||CLOUD_LOOP_GUARD?.halt){a.stopReason=AGENT_RUN?.halt||CLOUD_LOOP_GUARD.halt;a.content=a.stopReason;break}if(S.mode==='multi')await maPauseGate(a);
       messages[0].content=sys();mapSync(messages);shrink(messages);compactActiveMessages(messages);
       if(S.mode==='multi'&&a.ma){const used=(a.reqs||[]).reduce((s,r)=>s+(Number(r.in)||Number(r.input)||0)+(Number(r.out)||Number(r.output)||0),0);if(used>=mcfg().budget){maTrace(a,'Budget','failed','تجاوزت المهمة ميزانية الـTokens المحددة');a.content='تم إيقاف المزيد من الاستدعاءات بعد تجاوز الميزانية التقديرية. يمكن رفع الحد من إعدادات Multi-Agent. جارٍ حفظ النتائج التي تمت.';break}}
       let started=false;a.content='';const ct=skel();TW?.kill();TW=mkTyper(ct,()=>a.content,()=>{if(near())box.scrollTop=box.scrollHeight});
       const m=await callModel(messages,true,true,chunk=>{if(!started){ct.innerHTML='';started=true}a.content+=chunk;el.classList.add('live');TW.kick()},calls=>{if(!started&&calls.some(c=>STREAMING.has(c.function.name)))ct.innerHTML='';const t=Date.now();if(t-tl<80)return;tl=t;actRun(el.querySelector('.acthost'),calls,turn);if(near())box.scrollTop=box.scrollHeight},XE());
       await TW.end();
+      RUN.addUsage(LASTU);RUN.emit('model',{step:RUN.steps,calls:(m.tool_calls||[]).length});a.run=RUN.toJSON();
       if(LASTU){(a.reqs=a.reqs||[]).push(LASTU);save();if(S.mode==='multi'&&a.ma)a.ma.usage.push({agent:'executor',...LASTU})}
       if(m.tool_calls?.length){
         const roundSnapshot=agentSnapshot();
         if(m.content&&m.content.trim())(a.notes=a.notes||[]).push(m.content.trim().slice(0,240));
-        messages.push({role:'assistant',content:m.content||null,tool_calls:m.tool_calls});const PRQ=m.tool_calls.length>1&&m.tool_calls.every(c=>RO_TOOLS.has(c.function.name))?m.tool_calls.map(c=>runToolCall(c).then(v=>({v}),e=>({e}))):null;
+        messages.push({role:'assistant',content:m.content||null,tool_calls:m.tool_calls});const PRQ=m.tool_calls.length>1&&m.tool_calls.every(c=>AiCore.isParallelSafe(c.function.name))?m.tool_calls.map(c=>runToolCall(c).then(v=>({v}),e=>({e}))):null;
         for(let i=0;i<m.tool_calls.length;i++){
           const tc=m.tool_calls[i],args=argsOf(tc);if(S.mode==='multi')await maPauseGate(a);let out,ok=true,rw=false;
           try{if(PRQ){const q=await PRQ[i];if(q.e)throw q.e;out=q.v}else out=await runToolCall(tc)}catch(e){
@@ -320,7 +298,7 @@ async function send(text,redo){
           const rec=mkRec(tc.function.name,args,ok,out);if(!ok||rec.wn)ROUTE.boost=true;
           if(tc.function.name==='cloud_test'||tc.function.name==='run_code'){const ex=out?.exitCode;TS.last=ok?{name:tc.function.name,passed:out?.passed===true||(out?.passed===undefined&&ex===0),code:ex,limit:!!out?.limitReached}:{name:tc.function.name,passed:false,code:null,limit:tc.function.name==='cloud_test'}}
           if(!a.todos?.length){const stat=ct.querySelector('.agentstatus');if(stat){const label=stat.querySelector('.statuslabel');if(label)label.textContent=(ok?'✓ ':'• ')+compactToolText(rec.n)+(rec.p?' · '+String(rec.p).slice(0,34):'');stat.dataset.status='tool'}}
-          (a.tools=a.tools||[]).push({name:rec.n,ok,path:rec.p});
+          (a.tools=a.tools||[]).push({name:rec.n,ok,path:rec.p});RUN.emit('tool',{name:rec.n,ok,path:rec.p||'',error:ok?'':String(out?.error||'').slice(0,200)});a.run=RUN.toJSON();
           messages.push({role:'tool',tool_call_id:tc.id,name:tc.function.name,content:JSON.stringify(out)});
           if(rec.n==='todo_write'&&ok)paintTodo(el,a,CUR.prev);
           else if(rec.n==='ask_user'&&ok){}
@@ -355,8 +333,13 @@ async function send(text,redo){
           if(rv.verdict==='fix'){messages.push({role:'assistant',content:m.content||'(تم)'},{role:'user',content:'[النظام] مراجِع مستقل وجد مشاكل في التعديلات. تحقّق من كل ملاحظة، وأصلح الصحيح منها بـ edit_file، وتجاهل الخاطئ مع ذكر السبب في الرد النهائي:\n'+JSON.stringify(rv.issues)});a.content='';ct.innerHTML=statusHTML('think');continue}}}
       a.content=m.content||a.content||'لم يصل رد من النموذج.';break;
     }
-  }catch(e){if(e.name==='AgentLimitError'){a.stopReason=e.message;a.content=e.message}else if(e.name!=='AbortError')a.content='تعذّر الاتصال: '+e.message}
-  if(!a.content){a.stopReason='وصل التنفيذ لحد الجولات؛ راجع الملفات والنتائج قبل المتابعة.';a.content=a.stopReason}
+    // A budget ended the run: one more request with no tools, so the reply says what was done and what is left.
+    if(limitReason&&!ctrl.signal.aborted){RUN.emit('limit',{reason:limitReason});a.stopReason=limitReason;el.querySelector('.ctext')&&(el.querySelector('.ctext').innerHTML=(a.content?md(a.content):'')+statusHTML('think'));
+      let sum='';try{const sm=await callModel([...messages,{role:'user',content:AiCore.summaryPrompt(limitReason)}],false,true,ch=>{sum+=ch},()=>{},XE());sum=String(sm?.content||sum).trim();if(LASTU){(a.reqs=a.reqs||[]).push(LASTU);RUN.addUsage(LASTU)}}catch(e){if(e.name==='AbortError')throw e;logDiag('agent','summary failed',e.message)}
+      RUN.emit('summary',{ok:!!sum});a.content=sum||a.content}
+  }catch(e){if(e.name==='AgentLimitError'){a.stopReason=e.message;a.content=e.message}else if(e.name!=='AbortError'){a.content='تعذّر الاتصال: '+e.message;RUN.emit('error',{message:String(e.message).slice(0,300)})}}
+  if(!a.content){a.stopReason=a.stopReason||'وصل التنفيذ لحد الجولات؛ راجع الملفات والنتائج قبل المتابعة.';const steps=AiCore.runStepsText(RUN);a.content=a.stopReason+(steps?'\n\nالخطوات اللي خلصت:\n'+steps.split('\n').map(x=>'- '+x).join('\n'):'')}
+  RUN.finish(ctrl?.signal?.aborted?'aborted':a.stopReason?'stopped':/^تعذّر الاتصال/.test(a.content)?'failed':'done',a.stopReason||'');a.run=RUN.toJSON();
   if(S.mode==='multi'&&a.ma){
     maTrace(a,'Executor',ctrl?.signal.aborted||a.stopReason?'failed':'done',ctrl?.signal.aborted||a.stopReason?'تم الإيقاف':'اكتمل التنفيذ');
     const result=maReview(a,VS);a.ma.review=result;

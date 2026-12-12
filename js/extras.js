@@ -165,7 +165,9 @@ function fbTarget(){const c=S.pa?.fb||{},p=prov();if(!p)return null;
 
 /* ---------- vision router: describe images for text-only models ---------- */
 let ORMODELS=null;
-async function orModalities(id){try{if(!ORMODELS){const j=await (await fetch('https://openrouter.ai/api/v1/models')).json();ORMODELS=new Map((j.data||[]).map(m=>[m.id,m.architecture?.input_modalities||[]]))}return ORMODELS.get(id)||null}catch{return null}}
+async function orModalities(id){try{if(!ORMODELS){const j=await (await fetch('https://openrouter.ai/api/v1/models')).json();ORMODELS=new Map((j.data||[]).map(m=>{const mod=m.architecture?.input_modalities||[];AiCore.capsLearn(m.id,{ctx:m.context_length,out:m.top_provider?.max_completion_tokens,vision:mod.includes('image'),source:'openrouter'});return[m.id,mod]}))}return ORMODELS.get(id)||null}catch{return null}}
+// learn real context windows for OpenRouter models once per page load (core/caps.js)
+setTimeout(()=>{if(/openrouter\.ai/i.test(prov()?.url||''))orModalities('')},4000);
 async function needVision(){const v=S.pa?.vision||'auto',p=prov();if(v==='off'||!p)return false;if(v==='always')return true;
   if(/openrouter\.ai/i.test(p.url||'')){const m=await orModalities(p.model);return!!m&&!m.includes('image')}return false}
 async function describeImages(text){const vp=orImgProv();if(!vp)throw Error('يحتاج مزوّد OpenRouter بمفتاح');

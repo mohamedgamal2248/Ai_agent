@@ -73,6 +73,8 @@ async function loadState(){
   if(!v){try{v=JSON.parse(localStorage.getItem('tradechat_v2')||'null')}catch{}}
   const oldVer=(v&&v.ver)||0;
   S=Object.assign(DEFAULT_STATE(),v||{});
+  // a run still marked 'running' was cut off by a reload: keep its finished steps and say so
+  if(AiCore.recoverInterrupted(S.chats))setTimeout(save,0);
   const legacy=oldVer<13||(S.skills||[]).some(x=>!x.mode);
   if(legacy){S.rules=DEFAULT_RULES;S.rulesCode=DEFAULT_RULES_CODE;S.skills=structuredClone(DEFAULT_SKILLS);S.toolOff={};S.agent={sourceDepth:S.agent?.sourceDepth||'fast'};delete S.paper;delete S.toolCfg;S.ver=13}
   if((S.ver||0)<17){if(/كتلة Markdown/.test(S.rulesCode||''))S.rulesCode=DEFAULT_RULES_CODE;(S.skills||[]).forEach(x=>{const d=DEFAULT_SKILLS.find(y=>y.id===x.id);if(d&&['k_web','k_review','k_debug'].includes(x.id))x.content=d.content});S.ver=17}

@@ -146,6 +146,15 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
   ```
 - لازم تحتفظ بنفس الـ keystore عشان التحديثات تتثبت فوق النسخة القديمة.
 
+## الـ core
+- `core/` كود من غير DOM بيشتغل في الصفحة وفي Node:
+  - `caps.js`: نافذة الـ context وقدرات كل نموذج.
+  - `provider.js`: adapter المزوّد وقراءة الـ stream.
+  - `registry.js`: بيانات كل أداة (قراءة ولا كتابة، فين بتشتغل، المهلة).
+  - `run.js`: كائن التشغيل والحدود والأحداث.
+  - `loop.js`: حلقة الـ agent الكاملة.
+- `tests/eval/core.mjs` بيشغّل مهام التقييم على حلقة الـ core، ومع `--compare` بيقارنها بتقرير حلقة الصفحة.
+
 ## التخزين
 - البيانات في IndexedDB `AiWayData`: الإعدادات، والمفاتيح، وكل محادثة، وكل رسالة في سجل منفصل (`js/store.js`).
 - المرفقات الكبيرة في `AiWayAttach` (`js/attach.js`). الذكريات في `TradeChatLocalDB.memories`.
