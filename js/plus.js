@@ -196,3 +196,54 @@ function paintQuick(){const R=$('#tp');if(!R)return;R.querySelector('#plQuick')?
 {const _sh=searchSettingsHTML;searchSettingsHTML=function(){return _sh().replace('<div class="row"><button class="btn pri" id="ssave">',`<label class="adv">مدة تخزين نتائج البحث (دقائق)<input type="number" id="scm" min="5" max="1440" value="${Math.round(scTTL()/60000)}"></label><div class="row"><button class="btn adv" type="button" id="scclr">مسح نتائج البحث المخزّنة</button></div><div class="row"><button class="btn pri" id="ssave">`)}}
 {const _cs=collectSearch;collectSearch=function(){if($('#scm'))PL().cacheMin=Math.max(5,Math.min(1440,+$('#scm').value||60));_cs()}}
 {const _b=bindSearchSettings;bindSearchSettings=function(){_b();$('#scclr')?.addEventListener('click',()=>{localStorage.removeItem(SC_KEY);toast('تم مسح نتائج البحث المخزّنة')})}}
+
+/* ===== web research cost control =====
+   Each tool round re-sends the whole conversation, so extra searches and long page dumps multiply the input tokens.
+   - lower per-message budgets for Meta search (its answer is already a summary with sources)
+   - once a budget is used up, the tool is removed from the next request, so the model answers instead of retrying
+   - older tool results are trimmed; page text and Meta answers are capped */
+const webBudget=()=>{const L=WEB_LIM();return S.searchProvider==='meta'?[Math.min(3,L[0]),Math.min(2,L[1])]:L};
+{const _cm=callModel;callModel=async function(...a){const B=webBudget();
+  if(CUR&&a[1]!==false&&((CUR.su||0)>=B[0]||(CUR.ou||0)>=B[1]||CUR.webStop)){const drop=new Set([...((CUR.su||0)>=B[0]||CUR.webStop?['web_search']:[]),...((CUR.ou||0)>=B[1]||CUR.webStop?['open_page']:[])]);
+    const base0=a[5]?.tools||enabledTools();a[5]={...(a[5]||{}),tools:base0.filter(t=>!drop.has(t.function?.name))}}
+  return _cm(...a)}}
+const LIMIT_NOTE='انتهت عمليات البحث المسموحة لهذه الرسالة. لا تبحث تاني: اكتب الإجابة النهائية الآن بما جمعته، ووضّح باختصار أي معلومة لم تتأكد منها.';
+{const _w=toolFn.web_search;toolFn.web_search=async a=>{
+  try{const r=await _w(a);if(r&&r.count==null)r.count=(r.sources||r.results||[]).length;
+    if(typeof r?.answer==='string'&&r.answer.length>2500)r.answer=r.answer.slice(0,2500)+'…';
+    if(CUR){const left=Math.max(0,webBudget()[0]-(CUR.su||0));r.searches_left=left;if(!left)r.note=(r.note?r.note+' ':'')+'دي آخر عملية بحث مسموحة في الرسالة دي؛ جاوب بعدها.'}return r}
+  catch(e){if(/بلغت الحد الأقصى/.test(e.message)){if(CUR)CUR.webStop=1;return{count:0,limit_reached:true,note:LIMIT_NOTE}}throw e}}}
+{const _o=toolFn.open_page;toolFn.open_page=async a=>{
+  try{const r=await _o(a),cap=S.agent?.sourceDepth==='deep'?6000:3500;if(typeof r?.content==='string'&&r.content.length>cap){r.content=r.content.slice(0,cap);r.truncated=true}return r}
+  catch(e){if(/بلغت الحد الأقصى/.test(e.message)){if(CUR)CUR.webStop=1;return{limit_reached:true,note:LIMIT_NOTE}}throw e}}}
+/* count against the smaller Meta budget too (the base tools only know their own limits) */
+{const _w=toolFn.web_search;toolFn.web_search=async a=>{if(CUR&&(CUR.su||0)>=webBudget()[0]){CUR.webStop=1;return{count:0,limit_reached:true,note:LIMIT_NOTE}}return _w(a)}}
+{const _o=toolFn.open_page;toolFn.open_page=async a=>{if(CUR&&(CUR.ou||0)>=webBudget()[1]){CUR.webStop=1;return{limit_reached:true,note:LIMIT_NOTE}}return _o(a)}}
+{const _mk=mkRec;mkRec=function(name,args,ok,out){const r=_mk(name,args,ok,out);if(ok&&out?.limit_reached&&r){r.wn='اتخطّى: وصل لحد البحث في الرسالة دي';if(name==='web_search')r.l=0}return r}}
+/* trim older tool results (keep the latest 4 whole) before each request in chat mode */
+{const _sh=shrink;shrink=function(ms){if(!CODE()){const idx=[];ms.forEach((m,i)=>{if(m.role==='tool'&&!CLR_EX.has(m.name)&&typeof m.content==='string')idx.push(i)});
+  for(const i of idx.slice(0,Math.max(0,idx.length-4))){const m=ms[i];if(m.content.length>1500&&!m._trim){TK.s+=(m.content.length-1200)/3;m.content=m.content.slice(0,1200)+' …[اختُصرت نتيجة قديمة للتوفير]';m._trim=1}}}
+  return _sh(ms)}}
+/* Meta search model: the cheapest available (Ember 1.1 is free until Dec 15, 2026) */
+metaSearchModel=function(p){const c=S.pa?.metaSearchModel;if(c)return c;const ms=[...(p.models||[]),p.model].filter(Boolean);
+  if(Date.now()<EMBER11_FREE_UNTIL&&ms.includes('muse-ember-1.1'))return'muse-ember-1.1';
+  return ms.find(m=>/^muse-ember-1\.0$/.test(m))||ms.find(m=>/^muse-ember$/.test(m))||ms.find(m=>/ember/.test(m))||ms.find(m=>/spark/.test(m))||'muse-spark-1.3'};
+
+/* ===== usage popup: where the cost comes from ===== */
+{const _op=openUsagePop;openUsagePop=function(btn,m){_op(btn,m);const pop=document.querySelector('.upop');if(!pop||!m?.reqs?.length)return;
+  const rs=m.reqs,api=rs.filter(r=>Number.isFinite(r.cost)),srch=rs.filter(r=>r.agent==='web_search'),sc=srch.reduce((s,r)=>s+(costOf(r)||0),0),q=srch.reduce((s,r)=>s+(r.queries||1),0);
+  const models=[...new Set(rs.filter(r=>r.agent!=='web_search').map(r=>String(r.model||'').split('/').pop()).filter(Boolean))];
+  const row=(k,v,s)=>'<div class="ur"><span>'+k+'</span><b>'+v+'</b>'+(s?'<small>'+s+'</small>':'')+'</div>';
+  pop.insertAdjacentHTML('beforeend',
+    row('مصدر التكلفة',api.length===rs.length?'فعلية':api.length?'مختلط':'تقديرية',api.length===rs.length?'المزوّد بعت التكلفة الحقيقية':api.length?api.length+' من '+rs.length+' طلب بتكلفة فعلية من المزوّد، والباقي تقديري':'محسوبة بالأسعار المرجعية المحفوظة')
+    +(srch.length?row('منها بحث الويب',fmtUSD(sc),q+' استعلام · 2.5$ لكل 1000 + التوكنز'):'')
+    +(models.length?row('النموذج',esc(models.join('، '))):'')
+    +(rs.length>4?'<div class="ur"><small>كل خطوة أداة بتعيد إرسال المحادثة كلها للنموذج، فعدد الطلبات الكبير بيكبّر الإدخال.</small></div>':''))}}
+
+/* ===== tables: readable on phones (no mid-word breaks, sticky first column, scroll hint) ===== */
+function tagTables(root){(root||document).querySelectorAll('.tw').forEach(w=>{const t=w.querySelector('table');if(!t)return;
+  w.classList.toggle('ovf',w.scrollWidth>w.clientWidth+2);
+  if(!w._sc){w._sc=1;w.addEventListener('scroll',()=>w.classList.toggle('scrolled',Math.abs(w.scrollLeft)>4),{passive:true})}})}
+{let q=0;const run=()=>{q=0;tagTables(msgs)};new MutationObserver(()=>{if(!q)q=requestAnimationFrame(run)}).observe(msgs,{childList:true,subtree:true});addEventListener('resize',()=>{if(!q)q=requestAnimationFrame(run)})}
+/* when search is on, web_search is ready from the first request (saves a tool_search round trip) */
+{const _r=route;route=function(t,c){const o=_r(t,c);if(S.searchOn&&!S.toolOff.web_search&&typeof lazyToolState!=='undefined')lazyToolState.loaded.add('web_search');return o}}

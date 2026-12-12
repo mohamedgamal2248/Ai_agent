@@ -213,3 +213,16 @@
 .askother{margin-top:8px}.askother input{width:100%;padding:10px 12px;border:1px dashed var(--line);border-radius:14px;background:none;color:var(--fg);font:inherit;font-size:13.5px}.askother input:focus{border-style:solid;border-color:var(--fg);outline:none}
 .askf{display:flex;align-items:center;gap:8px;margin-top:10px}.askf .sp{flex:1}.askf .btn{width:auto;min-height:36px;padding:0 16px}.askf .btn[disabled]{opacity:.4;pointer-events:none}
 @media (prefers-reduced-motion:reduce){.askp.in{animation:none}}
+/* ===== tables: tidy on small screens ===== */
+.tw{position:relative;border-radius:14px}
+.tw table{width:max-content;min-width:100%;font-size:13.5px;line-height:1.55}
+.tw th,.tw td{min-width:7.5em;max-width:17em;padding:9px 12px;word-break:normal;overflow-wrap:normal;hyphens:none;white-space:normal}
+.tw th{background:var(--soft);color:var(--fg);font-weight:600;font-size:12.5px;white-space:nowrap;border-bottom:1px solid var(--line)}
+.tw tbody tr:nth-child(even){background:color-mix(in srgb,var(--soft) 55%,transparent)}
+.tw th:first-child,.tw td:first-child{position:sticky;inset-inline-start:0;z-index:1;font-weight:600;max-width:11em}
+.tw td:first-child{background:var(--bg)}.tw tbody tr:nth-child(even) td:first-child{background:color-mix(in srgb,var(--soft) 55%,var(--bg))}
+.tw.ovf td:first-child,.tw.ovf th:first-child{box-shadow:inset -1px 0 0 var(--line)}
+[dir=rtl] .tw.ovf td:first-child,[dir=rtl] .tw.ovf th:first-child,.tw.ovf:dir(rtl) td:first-child{box-shadow:inset 1px 0 0 var(--line)}
+.tw.ovf::after{content:'اسحب ← لباقي الأعمدة';position:sticky;display:block;inset-inline-start:0;width:100%;padding:6px 12px;font-size:11.5px;color:var(--mut);border-top:1px solid var(--line);background:var(--bg)}
+.tw.ovf.scrolled::after{display:none}
+@media(max-width:600px){.tw th,.tw td{min-width:6.5em;max-width:13em;padding:8px 10px}.tw table{font-size:13px}}
