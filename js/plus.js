@@ -140,9 +140,9 @@ async function paintMemory(){const B=$('#memov .plb'),q=scNorm($('#memq')?.value
 /* ---------- 5) PWA: install, offline shell, notifications through the service worker ---------- */
 let PWA_EVT=null;
 if('serviceWorker'in navigator&&location.protocol!=='file:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(e=>console.warn('sw',e)));
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();PWA_EVT=e;$('#installBtn')?.removeAttribute('hidden')});
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();PWA_EVT=e;if(!/AiWayApp/.test(navigator.userAgent))$('#installBtn')?.removeAttribute('hidden')});
 addEventListener('appinstalled',()=>{PWA_EVT=null;$('#installBtn')?.setAttribute('hidden','');toast('تم تثبيت التطبيق')});
-const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+const IN_APP=/AiWayApp/.test(navigator.userAgent),isStandalone=()=>IN_APP||matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 async function installApp(){if(PWA_EVT){PWA_EVT.prompt();await PWA_EVT.userChoice.catch(()=>{});PWA_EVT=null;$('#installBtn')?.setAttribute('hidden','');return}
   toast(isStandalone()?'التطبيق مثبّت بالفعل':/iphone|ipad/i.test(navigator.userAgent)?'على iPhone: زر المشاركة ← «إضافة إلى الشاشة الرئيسية»':'من قائمة المتصفح اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية»')}
 async function plNotify(title,body,tag){try{if(!('Notification'in window)||Notification.permission!=='granted')return false;
@@ -154,7 +154,8 @@ async function askNotify(){if(!('Notification'in window))return toast('المت�
 {const _rf=remFire;remFire=function(r){const _N=window.Notification;try{if(_N&&_N.permission==='granted'&&navigator.serviceWorker?.controller){window.Notification=undefined;try{_rf(r)}finally{window.Notification=_N}plNotify('تذكير من AiWay',r.text,r.id);return}}catch{}_rf(r)}}
 
 /* ---------- sidebar buttons ---------- */
-{const a=$('#myFilesBtn')||$('#fmBtn');if(a)a.insertAdjacentHTML('afterend','<button class="btn" id="usageBtn"><b class="i i-gauge"></b>الاستهلاك</button><button class="btn" id="memBtn"><b class="i i-mem"></b>ذاكرتي</button><button class="btn" id="installBtn" hidden><b class="i i-dl"></b>تثبيت التطبيق</button>');
+{const a=$('#myFilesBtn')||$('#fmBtn');if(a)a.insertAdjacentHTML('afterend','<button class="btn" id="usageBtn"><b class="i i-gauge"></b>الاستهلاك</button><button class="btn" id="memBtn"><b class="i i-mem"></b>ذاكرتي</button><button class="btn" id="installBtn" hidden><b class="i i-dl"></b>تثبيت التطبيق</button>'+(/Android/i.test(navigator.userAgent)&&!IN_APP?'<button class="btn" id="apkBtn"><b class="i i-dl"></b>تطبيق Android</button>':''));
+  $('#apkBtn')?.addEventListener('click',()=>{location.href='/downloads/AiWay.apk';toast('بعد التنزيل افتح الملف واسمح بالتثبيت من مصادر غير معروفة')});
   $('#usageBtn')?.addEventListener('click',openUsage);$('#memBtn')?.addEventListener('click',openMemory);$('#installBtn')?.addEventListener('click',installApp)}
 
 /* ---------- 6) simpler settings: "simple" by default, advanced on demand ---------- */

@@ -134,3 +134,14 @@ Tools that a message obviously needs are preloaded by keyword, for example pdf /
 - أثناء التوليد بيظهر placeholder متحرك (aurora + shimmer + عداد ثواني)، وبعدها كارت فيه الصورة وبادج الدقة وزرار «فتح» و«تنزيل».
 - «تنزيل» بينزل الملف الأصلي بالدقة الكاملة، و«فتح» بيفتح viewer فيه zoom وزرار تنزيل.
 - المحرك بيتغير من الإعدادات ← الأدوات (تلقائي / Meta Muse Image / OpenRouter). التكلفة التقديرية ‎$0.01‎ للصورة بتتسجل في الاستهلاك.
+
+## تطبيق Android (`android/`)
+- غلاف native خفيف (WebView) بيفتح الموقع المنشور، فأي تحديث للموقع بيوصل للتطبيق تلقائياً.
+- رابط التنزيل: `/downloads/AiWay.apk` (وبيظهر زرار «تطبيق Android» في الشريط الجانبي لما تفتح الموقع من متصفح Android).
+- `js/app.js` جسر بيشتغل جوا التطبيق بس: التنزيلات (`blob:`) بتتحفظ في `Download/AiWay`، و«فتح» بيفتح الملف بتطبيق مناسب، وزرار الرجوع بيقفل الطبقات المفتوحة.
+- البناء من غير Gradle:
+  ```bash
+  apt-get install -y android-sdk-platform-23 aapt dalvik-exchange zipalign apksigner
+  KS_PASS=... android/build.sh   # محتاج android/aiway.keystore (مش في git)
+  ```
+- لازم تحتفظ بنفس الـ keystore عشان التحديثات تتثبت فوق النسخة القديمة.
